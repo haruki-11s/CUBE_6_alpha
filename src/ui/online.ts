@@ -9,6 +9,7 @@ import {
   type ClockSync, type GameOut, type GameSnapshot, type MatchEnd, type Turn,
 } from '../core/protocol';
 import { CpuClient } from './cpu';
+import { storageKey } from './storage';
 
 /*
  * The game's side of online play.
@@ -175,7 +176,7 @@ function dispatch(h: Partial<LinkEvents>, m: GameOut): void {
 interface Credentials { id: string; key: string; name: string }
 type Msg = { t: string } & Record<string, unknown>;
 
-const CRED_KEY = 'cube6-online';
+const CRED_KEY = storageKey('cube6-online');
 
 function errorCode(code: unknown): NetErrorCode {
   return code === 'outdated' || code === 'paused' ? code : 'offline';
@@ -571,7 +572,7 @@ export const previewConfig = {
 
 /** The strength the stand-in opponent plays at. */
 const STAND_IN_LEVEL: CpuLevel = 3;
-const PREVIEW_KEY = 'cube6-online-preview';
+const PREVIEW_KEY = storageKey('cube6-online-preview');
 
 /** A small seeded generator, so a stand-in ranking stays the same for the whole period. */
 function seeded(seed: number): () => number {

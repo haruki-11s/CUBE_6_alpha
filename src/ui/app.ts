@@ -41,6 +41,7 @@ import {
   breakServerLink, isAbort, NetError, online, previewConfig, previewRoom,
   type EndMsg, type GameLink, type MatchFound, type NetErrorCode, type RankingData, type RankingRow, type TurnMsg,
 } from './online';
+import { storageKey } from './storage';
 
 type Phase = SavedPhase;
 
@@ -152,7 +153,7 @@ let tcAnnounced = -1;
 /** The "main time used up" alert was given this turn. */
 let tcByoShown = false;
 
-const SAVE_KEY = 'cube6-save';
+const SAVE_KEY = storageKey('cube6-save');
 const HISTORY_MAX = 80;
 
 // ── Persistence ────────────────────────────────────────────────────────────

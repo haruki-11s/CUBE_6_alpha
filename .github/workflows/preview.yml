@@ -1,0 +1,86 @@
+name: PR preview
+
+# Each pull request gets a playable copy of its build at <site>/pr-preview/pr-<number>/, and a comment
+# with the link. Closing or merging the pull request removes the copy.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, closed]
+    paths-ignore:
+      - '**.md'
+      - '.github/ISSUE_TEMPLATE/**'
+
+concurrency:
+  group: preview-${{ github.event.number }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  # The pull request's code runs only here, without the right to write to the repository.
+  build:
+    # A pull request from a fork has a read-only token and cannot publish, so it gets no preview.
+    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+        env:
+          # keeps this copy's saves and settings apart from the release and from other previews
+          VITE_PREVIEW_PR: ${{ github.event.number }}
+      - name: Keep the preview out of search results
+        run: sed -i 's|<head>|<head>\n  <meta name="robots" content="noindex" />|' dist/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview
+          path: dist
+          retention-days: 1
+
+  # Publishes the files built above. Nothing from the pull request runs in this job.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the copy to gh-pages
+      pull-requests: write # the comment with the link
+      pages: read # wait until GitHub Pages serves the copy
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview
+          path: preview
+      - uses: rossjrw/pr-preview-action@873417d2df72380da1f3978378fb58560bcde976 # v1.8.2
+        with:
+          source-dir: preview
+          action: deploy
+          wait-for-pages-deployment: true
+          qr-code: false
+
+  remove:
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      pages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: rossjrw/pr-preview-action@873417d2df72380da1f3978378fb58560bcde976 # v1.8.2
+        with:
+          action: remove
+          wait-for-pages-deployment: true
+          qr-code: false

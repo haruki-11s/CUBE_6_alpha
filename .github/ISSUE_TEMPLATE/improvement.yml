@@ -1,0 +1,86 @@
+name: 改善提案
+description: UI・SE・ルールなどの改善を提案します
+title: "[改善提案] "
+body:
+  - type: input
+    id: target
+    attributes:
+      label: 対象
+      description: どの画面・機能についての提案か
+      placeholder: 例：タイトル画面のメニュー
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: 現状
+      description: 今どうなっているか
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: 問題
+      description: 何が、誰にとって困るのか
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 提案
+      description: どう変えるか
+    validations:
+      required: true
+  - type: textarea
+    id: basis
+    attributes:
+      label: 根拠
+      description: なぜ良くなるといえるか（数値・出典・スクリーンショットなど）
+    validations:
+      required: true
+  - type: dropdown
+    id: basis-kind
+    attributes:
+      label: 根拠の種類
+      description: 当てはまるものをすべて選んでください
+      multiple: true
+      options:
+        - 実測・データ
+        - プレイヤーの声・試遊の感想
+        - 他作品の事例
+        - ガイドライン・資料
+        - 個人の感覚・推測
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 区分
+      options:
+        - 不具合の修正
+        - 今ある機能の改善
+        - 新しい機能
+        - 削除・簡素化
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: 影響範囲
+      description: 当てはまるものをすべて選んでください
+      multiple: true
+      options:
+        - タイトル・メニュー
+        - 対局画面
+        - 結果画面
+        - 設定
+        - 戦績
+        - ネット対戦
+        - SE・音
+        - CPU
+        - 保存データ
+        - スマホ表示
+        - PC表示
+        - その他
+    validations:
+      required: true

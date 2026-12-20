@@ -1,6 +1,7 @@
 import type { CpuLevel } from '../core/ai';
 import type { ClockPreset } from '../core/clock';
 import { detectLang, isLang, type Lang } from './i18n';
+import { storageKey } from './storage';
 
 export type AnimSpeed = 'slow' | 'normal' | 'fast';
 export type FirstPlayer = 'O' | 'X' | 'random';
@@ -25,7 +26,8 @@ export interface Settings {
 export const SPEED_MULT: Readonly<Record<AnimSpeed, number>> = { slow: 1.5, normal: 1, fast: 0.55 };
 export const TURN_LIMITS: readonly (number | null)[] = [null, 20, 30, 50, 100];
 
-const KEY = 'cube6-settings';
+const KEY = storageKey('cube6-settings');
+const LEGACY_SYMBOLS_KEY = storageKey('cube6-symbols'); // pre-1.1 checkbox
 
 function prefersReducedMotion(): boolean {
   try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
@@ -51,7 +53,7 @@ export function defaultSettings(): Settings {
 export function loadSettings(): Settings {
   const d = defaultSettings();
   try {
-    const legacy = localStorage.getItem('cube6-symbols'); // pre-1.1 checkbox
+    const legacy = localStorage.getItem(LEGACY_SYMBOLS_KEY);
     if (legacy !== null) d.showSymbols = legacy === '1';
     const raw = localStorage.getItem(KEY);
     if (!raw) return d;

@@ -1,4 +1,5 @@
 import type { CpuLevel } from '../core/ai';
+import { storageKey } from './storage';
 
 /** Display data for the CPU strengths. Level 6 is hidden until unlocked. */
 export const CPU_LEVELS: Readonly<Record<CpuLevel, { name: string; desc: string }>> = {
@@ -27,7 +28,7 @@ export interface Progress {
   unlocked: boolean;
 }
 
-const KEY = 'cube6-cpu';
+const KEY = storageKey('cube6-cpu');
 const LEVELS: readonly CpuLevel[] = [1, 2, 3, 4, 5, 6];
 
 function empty(): Progress {
