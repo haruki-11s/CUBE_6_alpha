@@ -54,3 +54,7 @@ jobs:
           # keep the previews; rebase instead of force-pushing, so a preview pushed meanwhile survives
           clean-exclude: pr-preview/
           force: false
+          # Record the gh-pages commit as the Actions bot. Without these two, the action takes the name
+          # and address of the account that pushed to main.
+          git-config-name: 'github-actions[bot]'
+          git-config-email: '41898282+github-actions[bot]@users.noreply.github.com'

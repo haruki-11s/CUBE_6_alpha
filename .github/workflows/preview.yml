@@ -67,6 +67,9 @@ jobs:
           action: deploy
           wait-for-pages-deployment: true
           qr-code: false
+          # the same name on gh-pages as the release deploy (deploy.yml), whoever opened or updated the PR
+          git-config-name: 'github-actions[bot]'
+          git-config-email: '41898282+github-actions[bot]@users.noreply.github.com'
 
   remove:
     if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
@@ -85,3 +88,5 @@ jobs:
         with:
           action: remove
           qr-code: false
+          git-config-name: 'github-actions[bot]'
+          git-config-email: '41898282+github-actions[bot]@users.noreply.github.com'
