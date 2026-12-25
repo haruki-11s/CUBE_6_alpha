@@ -1,12 +1,13 @@
 /**
- * Plays the sound effects made in sfx.ts (no audio files, works offline). No BGM by design.
+ * Plays the synthesized sound effects from sfxNew.ts (no audio files, works offline). No BGM by design.
  *
  * Each effect is rendered into a buffer the first time it is needed (the common ones in idle time
  * right after the first tap or key press) and then played as is, through one shared room.
  * Sounds that go with an animation are cut to its current speed setting (tween.ts).
  */
 import { getAnimSpeed } from './tween';
-import { moveLanding, renderSfx, roomImpulse, sfxKey, type SfxSpec, type Side } from './sfx';
+import { moveLanding, roomImpulse, sfxKey, type Sfx, type SfxSpec, type Side } from './sfx';
+import { renderSfxExtra, renderSfxNew, type ExtraSfxId } from './sfxNew';
 
 type Ctx = BaseAudioContext;
 
@@ -32,16 +33,40 @@ export class SoundEngine {
   private enabled = true;
   private volume = 0.7;
   private lastHover = 0;
+  private muteTimer = 0;
 
   /** `makeContext` can supply another context, e.g. an OfflineAudioContext for rendering to a file. */
   constructor(private readonly makeContext: () => Ctx | null = liveContext) {}
 
   configure(enabled: boolean, volume: number): void {
+    window.clearTimeout(this.muteTimer);
+    this.muteTimer = 0;
     this.enabled = enabled;
     this.volume = Math.min(1, Math.max(0, volume));
     if (this.ctx && this.master) {
       this.master.gain.setTargetAtTime(this.enabled ? this.volume : 0, this.ctx.currentTime, 0.02);
     }
+  }
+
+  /** Plays the off-toggle cue cleanly before ramping master volume down to 0. */
+  playOffThenMute(): void {
+    window.clearTimeout(this.muteTimer);
+    this.muteTimer = 0;
+    const prev = this.enabled;
+    this.enabled = true;
+    this.unlock();
+    if (this.ctx && this.master) {
+      this.master.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.master.gain.setValueAtTime(this.volume, this.ctx.currentTime);
+    }
+    this.play({ id: 'toggle', on: false });
+    this.enabled = false;
+    this.muteTimer = window.setTimeout(() => {
+      if (!this.enabled && this.ctx && this.master) {
+        this.master.gain.setTargetAtTime(0, this.ctx.currentTime, 0.015);
+      }
+      this.muteTimer = 0;
+    }, prev ? 105 : 10);
   }
 
   /** Must be called from a user gesture (browsers block audio until then). */
@@ -81,18 +106,37 @@ export class SoundEngine {
     return ctx;
   }
 
+  private buildEntry(ctx: Ctx, s: Sfx): { buf: AudioBuffer; wet: number } {
+    const buf = ctx.createBuffer(2, s.l.length, ctx.sampleRate);
+    buf.copyToChannel(s.l, 0);
+    buf.copyToChannel(s.r, 1);
+    return { buf, wet: s.wet };
+  }
+
   private get(ctx: Ctx, spec: SfxSpec): { buf: AudioBuffer; wet: number } {
     const key = sfxKey(spec);
     let e = this.cache.get(key);
     if (!e) {
-      const s = renderSfx(spec, ctx.sampleRate);
-      const buf = ctx.createBuffer(2, s.l.length, ctx.sampleRate);
-      buf.copyToChannel(s.l, 0);
-      buf.copyToChannel(s.r, 1);
-      e = { buf, wet: s.wet };
+      e = this.buildEntry(ctx, renderSfxNew(spec, ctx.sampleRate));
       this.cache.set(key, e);
     }
     return e;
+  }
+
+  private getExtra(ctx: Ctx, id: ExtraSfxId): { buf: AudioBuffer; wet: number } {
+    const key = `extra:${id}`;
+    let e = this.cache.get(key);
+    if (!e) {
+      e = this.buildEntry(ctx, renderSfxExtra(id, ctx.sampleRate));
+      this.cache.set(key, e);
+    }
+    return e;
+  }
+
+  private playExtra(id: ExtraSfxId, at = 0): void {
+    const ctx = this.ready();
+    if (!ctx || !this.master) return;
+    this.fire(ctx, this.getExtra(ctx, id), at);
   }
 
   /** Renders the sounds a game uses all the time, one per idle slot, so none waits on first use. */
@@ -115,14 +159,19 @@ export class SoundEngine {
   }
 
   /** Plays an effect `at` seconds from now; `vary` detunes it at random by up to ± that fraction. */
-  private play(spec: SfxSpec, at = 0, vary = 0): void {
+  private play(spec: SfxSpec, at = 0, vary = 0, rate = 1): void {
     const ctx = this.ready();
     if (!ctx || !this.master) return;
+    this.fire(ctx, this.get(ctx, spec), at, vary, rate);
+  }
+
+  private fire(ctx: Ctx, { buf, wet }: { buf: AudioBuffer; wet: number }, at = 0, vary = 0, rate = 1): void {
     try {
-      const { buf, wet } = this.get(ctx, spec);
+      if (!this.master) return;
       const src = ctx.createBufferSource();
       src.buffer = buf;
-      if (vary) src.playbackRate.value = 1 + (Math.random() * 2 - 1) * vary;
+      const r = rate * (vary ? 1 + (Math.random() * 2 - 1) * vary : 1);
+      if (r !== 1) src.playbackRate.value = r;
       src.connect(this.master);
       if (wet > 0 && this.room) {
         const send = ctx.createGain();
@@ -140,7 +189,7 @@ export class SoundEngine {
   click(): void { this.play({ id: 'click' }, 0, 0.03); }
   hover(): void {
     const now = performance.now();
-    if (now - this.lastHover < 45) return;
+    if (now - this.lastHover < 95) return;
     this.lastHover = now;
     this.play({ id: 'hover' }, 0, 0.04);
   }
@@ -149,9 +198,17 @@ export class SoundEngine {
   close(): void { this.play({ id: 'close' }); }
   whoosh(): void { this.play({ id: 'whoosh' }); }
   invalid(): void { this.play({ id: 'invalid' }); }
+
   // ── Clock ─────────────────────────────────────────────────────────────
-  /** 秒読み countdown: a soft tick, or a sharper one for the last seconds. */
-  tick(urgent = false): void { this.play({ id: 'tick', urgent }); }
+  /** 秒読み countdown: alternating sleek tick/tock on 4–1s. */
+  tick(urgent = false, tock = false): void {
+    const rate = urgent ? (tock ? 0.86 : 1.02) : 1;
+    this.play({ id: 'tick', urgent }, 0, 0, rate);
+  }
+  /** 10 seconds left in 秒読み: crisp double chronometer tick-tock. */
+  tick10(): void { this.playExtra('tick10'); }
+  /** 5 seconds left in 秒読み (fired once): refined E → C# chronometer alert. */
+  warn5(): void { this.playExtra('warn5'); }
   /** Main time used up: from now on every turn is on 秒読み. */
   byoyomi(): void { this.play({ id: 'byoyomi' }); }
   start(): void { this.play({ id: 'start' }); }
@@ -169,9 +226,9 @@ export class SoundEngine {
   preview(): void { this.play({ id: 'preview' }, 0, 0.03); }
   confirm(): void { this.play({ id: 'confirm' }); }
   cancel(): void { this.play({ id: 'cancel' }); }
-  /** A layer turn: air while it turns, a click as it snaps in (animateRotate). */
+  /** A layer turn: knock-free aerodynamic sweep (animateRotate). */
   rotate(): void { this.play({ id: 'rotate', speed: getAnimSpeed() }); }
-  /** A layer slide: air while it slides, a soft stop (animateSlide). */
+  /** A layer slide: cohesive whisper-clean air glide (animateSlide). */
   slide(): void { this.play({ id: 'slide', speed: getAnimSpeed() }); }
   turn(player: Side): void { this.play({ id: 'turn', side: player }); }
   /** 王手 */
@@ -180,9 +237,14 @@ export class SoundEngine {
 
   // ── Results ───────────────────────────────────────────────────────────
   win(offset = 0): void { this.play({ id: 'win' }, offset); }
-  /** Defeat against the CPU: short and muted. */
+  /** Stage 2 of Victory Result: played as the result card & actions materialize. */
+  winReveal(offset = 0): void { this.playExtra('winReveal', offset); }
+  /** Defeat against the CPU (Stage 1). */
   lose(offset = 0): void { this.play({ id: 'lose' }, offset); }
-  /** A muffled hit, then the winner's sound, or `lose()` when the listener is the one who lost. */
+  /** Stage 2 of Loss Result: played as the result card & actions materialize. */
+  loseReveal(offset = 0): void { this.playExtra('loseReveal', offset); }
+  /** Self-destruct collapse cue. */
+  boom(): void { this.play({ id: 'boom' }); }
   selfDestruct(listenerWins = true): void {
     this.play({ id: 'boom' });
     if (listenerWins) this.win(0.55);

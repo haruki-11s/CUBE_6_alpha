@@ -1,6 +1,6 @@
 import type { Axis, CubeMove, GameState, Layer, Player } from '../core/types';
 import { moveKey, movesEqual } from '../core/cube';
-import { describeMove, shortMove, describeStep1, cellName, layerHint } from '../core/notation';
+import { describeMove, shortMove, describeStep1, layerHint } from '../core/notation';
 import type { LogEntry } from '../core/save';
 import { PLAYER_COLORS } from './theme';
 import { icon } from './icons';
@@ -19,6 +19,8 @@ export type ControlEvent =
   /** 取消: take back this turn's step ① (placement or move) and do it again. */
   | { type: 'cancel' }
   | { type: 'peekLast'; on: boolean }
+  | { type: 'axisSwitch'; axis: Axis }
+  | { type: 'toggleLog'; open: boolean }
   | { type: 'deselectPiece' }
   | { type: 'showResult' }
   /** 「盤面を確認する」 after 詰み. */
@@ -55,6 +57,8 @@ export interface ControlsView {
   reviewLeft?: string | null;
   /** The player to move is in check (王手): who checks, and (hints on) how many cube moves break it. */
   check: { by: Player; escapes: number | null } | null;
+  /** Optional custom Step ② control renderer (used by the Cube Operation UI). */
+  customOpBody?: (host: HTMLElement) => void;
 }
 
 const AXES: readonly Axis[] = ['X', 'Y', 'Z'];
@@ -80,6 +84,9 @@ export class Controls {
   onEvent?: (e: ControlEvent) => void;
 
   private readonly moveBtns = new Map<string, { btn: HTMLButtonElement; move: CubeMove }>();
+  private opWrap: HTMLElement | null = null;
+  private axisTabBtns: Partial<Record<Axis, HTMLButtonElement>> = {};
+  private mobAxis: Axis = 'X';
   private selLabel: HTMLElement | null = null;
   private outcomeEl: HTMLElement | null = null;
   private confirmBtn: HTMLButtonElement | null = null;
@@ -112,25 +119,12 @@ export class Controls {
     } else if (v.phase === 'step2') {
       this.container.appendChild(this.opCard(v));
       this.container.appendChild(this.cpuActing ? this.cpuMoveCard() : this.confirmCard());
-    } else if (this.cpuActing && v.cpu) {
-      this.container.appendChild(this.cpuThinkCard(v.cpu.label));
-    } else {
-      this.container.appendChild(this.step1Card(v));
     }
     this.container.appendChild(this.footCard(v));
     this.applyBusy();
   }
 
   // ── Cards ────────────────────────────────────────────────────────────────
-  private cpuThinkCard(label: string): HTMLElement {
-    const el = document.createElement('section');
-    el.className = 'card info-card cpu-card';
-    el.innerHTML = `<div class="cpu-think"><span class="cpu-orb" aria-hidden="true"></span>
-      <div><b>${this.remote ? t().online.oppThinking : t().controls.cpuThinking}</b><span class="think-dots"><i></i><i></i><i></i></span>
-      <small>${label}</small></div></div>`;
-    return el;
-  }
-
   private cpuMoveCard(): HTMLElement {
     const el = document.createElement('section');
     el.className = 'card confirm-card cpu-move';
@@ -142,52 +136,18 @@ export class Controls {
     return el;
   }
 
-  private step1Card(v: ControlsView): HTMLElement {
-    const s = v.state;
-    const C = t().controls;
-    const el = document.createElement('section');
-    el.className = 'card info-card';
-    let html = `<div class="card-title"><span class="step-no">1</span>${v.step1Label}</div>`;
-    if (v.check) {
-      html += `<div class="check-note" role="alert"><b>${C.check}</b>${C.checkStep1(v.names[v.check.by])}</div>`;
-    }
-    if (v.canPlace) {
-      html += `<p class="lead">${C.leadPlace}</p>`;
-    } else if (v.selectedFrom === null) {
-      html += `<p class="lead">${C.leadPickPiece}</p>`;
-    } else {
-      html += `<p class="lead">${C.leadPickTarget}</p>
-        <div class="sel-piece"><span>${C.selected} <b>${cellName(v.selectedFrom)}</b></span>
-        <button type="button" class="btn sm ghost" data-act="deselect">${C.reselect}<kbd>Esc</kbd></button></div>`;
-    }
-    if (s.lastCubeMove) {
-      const lm = s.lastCubeMove;
-      html += `<div class="last-move" tabindex="0" role="note" aria-label="${C.lastMove}">
-        <div class="lm-row"><span class="lm-k">${C.lastMove}</span><span class="chip ax-${lm.axis.toLowerCase()}">${shortMove(lm)}</span></div>
-        <div class="lm-desc">${describeMove(lm, getLang())}</div>
-        <div class="lm-tip">${icon('eye')}${C.lastMoveTip}</div>
-      </div>`;
-    }
-    el.innerHTML = html;
-    el.querySelector('[data-act="deselect"]')?.addEventListener('click', () => this.emit({ type: 'deselectPiece' }));
-    const lmEl = el.querySelector<HTMLElement>('.last-move');
-    if (lmEl) {
-      const on = (): void => this.emit({ type: 'peekLast', on: true });
-      const off = (): void => this.emit({ type: 'peekLast', on: false });
-      lmEl.addEventListener('pointerenter', on);
-      lmEl.addEventListener('pointerleave', off);
-      lmEl.addEventListener('focus', on);
-      lmEl.addEventListener('blur', off);
-    }
-    return el;
-  }
-
   private opCard(v: ControlsView): HTMLElement {
     const el = document.createElement('section');
     el.className = 'card op-card';
     const C = t().controls;
     el.innerHTML = `<div class="card-title"><span class="step-no">2</span>${C.cubeTitle}</div>`;
-    el.appendChild(this.opGrid());
+    if (v.customOpBody) {
+      const box = div('op-custom-host');
+      v.customOpBody(box);
+      el.appendChild(box);
+    } else {
+      el.appendChild(this.opGrid());
+    }
     if (v.check) {
       const n = v.check.escapes;
       el.querySelector('.card-title')?.insertAdjacentHTML('afterend', `<div class="check-note" role="alert"><b>${C.check}</b>${C.checkStep2(v.names[v.check.by])}${n !== null ? `<span class="check-n">${C.escapes(n)}</span>` : ''}</div>`);
@@ -195,39 +155,123 @@ export class Controls {
     return el;
   }
 
-  /** The 24 cube moves: 3 axes × (3 layers × 2 directions + 2 slides), with the legend. */
+  /** The 24 cube moves: 3 axes × (3 layers × 2 directions + 2 slides), with mobile axis tabs and legend. */
   private opGrid(): HTMLElement {
     const C = t().controls;
     const lang = getLang();
     const wrap = div('op-wrap');
-    const grid = div('op-grid');
-    grid.setAttribute('role', 'group');
-    grid.setAttribute('aria-label', C.gridAria);
-    grid.appendChild(div('op-corner'));
-    for (const a of AXES) grid.appendChild(div(`op-head ax-${a.toLowerCase()}`, C.axis(a)));
-    for (const layer of [0, 1, 2] as const) {
-      grid.appendChild(div('op-row', C.layer(layer)));
-      for (const a of AXES) {
-        const cell = div(`op-cell ax-${a.toLowerCase()}`);
-        cell.title = C.cellTip(a, layer, layerHint(a, layer, lang));
-        cell.append(this.moveBtn(rot(a, layer, 'CCW')), this.moveBtn(rot(a, layer, 'CW')));
-        grid.appendChild(cell);
-      }
-    }
-    grid.appendChild(div('op-row', C.slideRow));
+    wrap.dataset['mobAxis'] = this.mobAxis;
+    this.opWrap = wrap;
+
+    const axTabs = div('mob-axis-tabs');
+    axTabs.setAttribute('role', 'tablist');
+    axTabs.setAttribute('aria-label', C.gridAria);
+    this.axisTabBtns = {};
     for (const a of AXES) {
-      const cell = div(`op-cell ax-${a.toLowerCase()}`);
-      cell.title = C.slideTip(a);
-      cell.append(
-        this.moveBtn({ kind: 'slide', axis: a, dir: 'forward' }),
-        this.moveBtn({ kind: 'slide', axis: a, dir: 'backward' }),
-      );
-      grid.appendChild(cell);
+      const tb = document.createElement('button');
+      tb.type = 'button';
+      tb.setAttribute('role', 'tab');
+      tb.className = `mob-axis-btn ax-${a.toLowerCase()}`;
+      tb.dataset['ax'] = a;
+      tb.setAttribute('aria-selected', String(this.mobAxis === a));
+      tb.innerHTML = `<span>${C.axis(a)}</span><i class="ax-dot" aria-hidden="true"></i>`;
+      tb.addEventListener('click', () => {
+        if (this.mobAxis === a) return;
+        this.mobAxis = a;
+        this.syncMobAxis();
+        this.emit({ type: 'axisSwitch', axis: a });
+      });
+      this.axisTabBtns[a] = tb;
+      axTabs.appendChild(tb);
     }
-    wrap.appendChild(grid);
+    wrap.appendChild(axTabs);
+
+    const axesBox = div('op-axes');
+    axesBox.setAttribute('role', 'group');
+    axesBox.setAttribute('aria-label', C.gridAria);
+
+    for (const a of AXES) {
+      const vertical = a === 'Y';
+      const sec = div(`op-axis ${vertical ? 'op-axis-v' : 'op-axis-h'} ax-${a.toLowerCase()}`);
+      sec.dataset['ax'] = a;
+
+      const bar = div('op-ax-bar');
+      bar.appendChild(div('op-ax-title', C.axis(a)));
+
+      if (!vertical) {
+        // X & Z: Horizontal layers 1 -> 2 -> 3 (left-to-right), slide − / ＋ inline in bar
+        const slideWrap = div('op-ax-slide');
+        slideWrap.title = C.slideTip(a);
+        slideWrap.appendChild(div('op-ax-k', C.slideRow));
+        const slideCell = div('op-cell op-slide-cell');
+        slideCell.append(
+          this.moveBtn({ kind: 'slide', axis: a, dir: 'forward' }),
+          this.moveBtn({ kind: 'slide', axis: a, dir: 'backward' }),
+        );
+        slideWrap.appendChild(slideCell);
+        bar.appendChild(slideWrap);
+        sec.appendChild(bar);
+
+        const layers = div('op-h-layers');
+        for (const layer of [0, 1, 2] as const) {
+          const disp = layer + 1;
+          const col = div('op-h-col');
+          col.title = C.cellTip(a, disp, layerHint(a, layer, lang));
+          const lbl = document.createElement('span');
+          lbl.className = 'op-lv-lbl';
+          lbl.textContent = C.layer(disp);
+          const cell = div('op-cell');
+          cell.append(this.moveBtn(rot(a, layer, 'CCW')), this.moveBtn(rot(a, layer, 'CW')));
+          col.append(lbl, cell);
+          layers.appendChild(col);
+        }
+        sec.appendChild(layers);
+      } else {
+        // Y: Vertical layers 3 -> 2 -> 1 (top-to-bottom), vertical slide ＋ (up) / − (down) beside them
+        sec.appendChild(bar);
+        const body = div('op-v-body');
+        const layers = div('op-v-layers');
+        for (const layer of [2, 1, 0] as const) {
+          const disp = layer + 1;
+          const row = div('op-v-row');
+          row.title = C.cellTip(a, disp, layerHint(a, layer, lang));
+          const lbl = document.createElement('span');
+          lbl.className = 'op-lv-lbl';
+          lbl.textContent = C.layer(disp);
+          const cell = div('op-cell');
+          cell.append(this.moveBtn(rot(a, layer, 'CCW')), this.moveBtn(rot(a, layer, 'CW')));
+          row.append(lbl, cell);
+          layers.appendChild(row);
+        }
+        const slideCol = div('op-v-slide');
+        slideCol.title = C.slideTip(a);
+        slideCol.appendChild(div('op-ax-k', C.slideRow));
+        const slideCell = div('op-cell op-slide-v');
+        slideCell.append(
+          this.moveBtn({ kind: 'slide', axis: a, dir: 'backward' }), // ＋ shifts upward (1 -> 2 -> 3)
+          this.moveBtn({ kind: 'slide', axis: a, dir: 'forward' }),  // − shifts downward (3 -> 2 -> 1)
+        );
+        slideCol.appendChild(slideCell);
+        body.append(layers, slideCol);
+        sec.appendChild(body);
+      }
+      axesBox.appendChild(sec);
+    }
+    wrap.appendChild(axesBox);
     wrap.insertAdjacentHTML('beforeend', `<div class="op-legend">
       <span>${icon('rotCCW')}${icon('rotCW')}${C.legendRotate}</span><span><b>−</b><b>＋</b>${C.legendSlide}</span></div>`);
+    this.syncMobAxis();
     return wrap;
+  }
+
+  private syncMobAxis(): void {
+    if (this.opWrap) this.opWrap.dataset['mobAxis'] = this.mobAxis;
+    for (const a of AXES) {
+      const tb = this.axisTabBtns[a];
+      if (!tb) continue;
+      tb.setAttribute('aria-selected', String(this.mobAxis === a));
+      tb.classList.toggle('has-sel', this.selected?.axis === a);
+    }
   }
 
   private moveBtn(m: CubeMove): HTMLButtonElement {
@@ -298,7 +342,13 @@ export class Controls {
     el.innerHTML = `<div class="card-title">${icon('eye')}${C.reviewing}${
       v.reviewLeft ? `<span class="review-timer" data-review-left>${v.reviewLeft}</span>` : ''}</div>
       <p class="lead">${C.reviewLead}</p>`;
-    el.appendChild(this.opGrid());
+    if (v.customOpBody) {
+      const box = div('op-custom-host');
+      v.customOpBody(box);
+      el.appendChild(box);
+    } else {
+      el.appendChild(this.opGrid());
+    }
     el.insertAdjacentHTML('beforeend', `
       <div class="sel-label empty">${C.pickMove}</div>
       <div class="outcome" hidden></div>
@@ -316,24 +366,56 @@ export class Controls {
 
   private footCard(v: ControlsView): HTMLElement {
     const C = t().controls;
+    const s = v.state;
     const el = document.createElement('section');
     el.className = 'card foot-card';
     const items = v.log.length
       ? v.log.map(e => this.logItem(e)).join('')
       : `<li class="empty">${C.logEmpty}</li>`;
+    const lm = s.status === 'playing' && v.phase !== 'step2' ? s.lastCubeMove : null;
+    const lastHtml = lm
+      ? `<button type="button" class="last-pill" title="${C.lastMove}: ${describeMove(lm, getLang())} (${C.lastMoveTip})" aria-label="${C.lastMove}: ${describeMove(lm, getLang())}">`
+        + `<span class="lp-k">${icon('eye')}${C.lastMoveShort}</span><span class="chip ax-${lm.axis.toLowerCase()}">${shortMove(lm)}</span></button>`
+      : '';
     el.innerHTML = `
-      <details class="log"${this.logOpen ? ' open' : ''}>
-        <summary>${icon('list')}${C.log}<span class="n">${v.log.length}</span></summary>
-        <ol>${items}</ol>
-      </details>`;
-    const det = el.querySelector('details');
-    const ol = el.querySelector('ol');
+      <div class="log${this.logOpen ? ' is-open' : ''}">
+        <div class="log-head">
+          <button type="button" class="log-toggle" aria-expanded="${this.logOpen}">
+            ${icon('list')}<span>${C.log}</span><span class="n">${v.log.length}</span><span class="log-caret" aria-hidden="true">▸</span>
+          </button>
+          ${lastHtml}
+        </div>
+        <ol${this.logOpen ? '' : ' hidden'}>${items}</ol>
+      </div>`;
+    const logBox = el.querySelector<HTMLElement>('.log');
+    const toggleBtn = el.querySelector<HTMLButtonElement>('.log-toggle');
+    const ol = el.querySelector<HTMLElement>('ol');
     const toBottom = (): void => { if (ol) ol.scrollTop = ol.scrollHeight; };
-    det?.addEventListener('toggle', () => {
-      this.logOpen = det.open;
-      if (det.open) toBottom();
+    toggleBtn?.addEventListener('click', () => {
+      this.logOpen = !this.logOpen;
+      logBox?.classList.toggle('is-open', this.logOpen);
+      toggleBtn.setAttribute('aria-expanded', String(this.logOpen));
+      if (ol) ol.hidden = !this.logOpen;
+      this.emit({ type: 'toggleLog', open: this.logOpen });
+      if (this.logOpen) requestAnimationFrame(toBottom);
     });
     if (this.logOpen) requestAnimationFrame(toBottom);
+    const lpEl = el.querySelector<HTMLButtonElement>('.last-pill');
+    if (lpEl) {
+      let pinned = false;
+      const setPeek = (on: boolean): void => {
+        lpEl.classList.toggle('peeking', on);
+        this.emit({ type: 'peekLast', on });
+      };
+      lpEl.addEventListener('pointerenter', e => { if (e.pointerType !== 'touch') setPeek(true); });
+      lpEl.addEventListener('pointerleave', () => { if (!pinned) setPeek(false); });
+      lpEl.addEventListener('focus', () => setPeek(true));
+      lpEl.addEventListener('blur', () => { pinned = false; setPeek(false); });
+      lpEl.addEventListener('click', () => {
+        pinned = !pinned;
+        setPeek(pinned);
+      });
+    }
     return el;
   }
 
@@ -352,11 +434,13 @@ export class Controls {
   // ── In-place updates ─────────────────────────────────────────────────────
   setSelected(m: CubeMove | null): void {
     this.selected = m;
+    if (m) this.mobAxis = m.axis;
     this.applySelected();
+    this.syncMobAxis();
   }
 
   /** Text under the grid: which move is previewed/selected and (optionally) its outcome. */
-  setPreviewInfo(move: CubeMove | null, outcome: Outcome | null): void {
+  setPreviewInfo(move: CubeMove | null, outcome: Outcome | null, labelOverride?: string): void {
     const L = this.selLabel, O = this.outcomeEl;
     if (!L || !O) return;
     if (!move) {
@@ -370,7 +454,7 @@ export class Controls {
     const C = t().controls;
     const tag = this.cpuActing ? C.tagCpu : isSel ? C.tagSelected : C.tagPreview;
     L.className = `sel-label ax-${move.axis.toLowerCase()}`;
-    L.innerHTML = `<span class="sel-tag">${tag}</span><span class="sel-desc">${describeMove(move, getLang())}</span>`;
+    L.innerHTML = `<span class="sel-tag">${tag}</span><span class="sel-desc">${labelOverride ?? describeMove(move, getLang())}</span>`;
     if (outcome) {
       O.hidden = false;
       O.className = `outcome ${OUTCOME_CLASS[outcome]}`;
@@ -383,6 +467,11 @@ export class Controls {
   setBusy(b: boolean): void {
     this.busy = b;
     this.applyBusy();
+  }
+
+  /** Update the tooltip of the Step ② cancel button to reflect which single step will be undone. */
+  setCancelTip(tip: string): void {
+    if (this.cancelBtn) this.cancelBtn.title = tip;
   }
 
   private applySelected(): void {

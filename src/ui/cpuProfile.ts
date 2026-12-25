@@ -70,3 +70,10 @@ export function recordResult(level: CpuLevel, result: GameResult, opts: { undos:
   saveProgress(p);
   return unlockedNow;
 }
+
+/** Resets all CPU win/loss/draw records to 0 (preserving unlock state). */
+export function resetRecords(): void {
+  const p = loadProgress();
+  for (const l of LEVELS) p.records[l] = { w: 0, l: 0, d: 0 };
+  saveProgress(p);
+}

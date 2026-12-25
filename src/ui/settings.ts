@@ -14,6 +14,8 @@ export interface Settings {
   animSpeed: AnimSpeed;
   showSymbols: boolean;    // 刻印表示: ○/× on the 3D spheres
   showHints: boolean;      // outcome prediction + completed-line preview
+  showStep1Help: boolean;  // Step ① placement/move floating help window
+  showStep2Help: boolean;  // Step ② cube-move floating help window
   explode: boolean;        // spread the layers apart
   turnLimit: number | null;
   firstPlayer: FirstPlayer;
@@ -40,6 +42,8 @@ export function defaultSettings(): Settings {
     animSpeed: prefersReducedMotion() ? 'fast' : 'normal',
     showSymbols: false,
     showHints: true,
+    showStep1Help: true,
+    showStep2Help: true,
     explode: false,
     turnLimit: null,
     firstPlayer: 'O',
@@ -65,6 +69,8 @@ export function loadSettings(): Settings {
       animSpeed: v.animSpeed === 'slow' || v.animSpeed === 'normal' || v.animSpeed === 'fast' ? v.animSpeed : d.animSpeed,
       showSymbols: bool(v.showSymbols, d.showSymbols),
       showHints: bool(v.showHints, d.showHints),
+      showStep1Help: bool(v.showStep1Help, d.showStep1Help),
+      showStep2Help: bool(v.showStep2Help, d.showStep2Help),
       explode: bool(v.explode, d.explode),
       turnLimit: v.turnLimit === null || (typeof v.turnLimit === 'number' && Number.isInteger(v.turnLimit) && v.turnLimit > 0)
         ? (v.turnLimit as number | null) : d.turnLimit,

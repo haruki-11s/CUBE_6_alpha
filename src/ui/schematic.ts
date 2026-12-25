@@ -4,6 +4,7 @@ import { AXIS_INDEX } from '../core/cube';
 import { cellName } from '../core/notation';
 import { AXIS_COLORS } from './theme';
 import { t } from './i18n';
+import { icon } from './icons';
 
 export interface SchematicState {
   board: Mark[];
@@ -41,8 +42,12 @@ export class Schematic {
     container.innerHTML = `
       <div class="sch">
         <div class="sch-head">
-          <span class="sch-title">${S.title}</span>
+          <span class="sch-title-wrap"><span class="sch-title">${S.title}</span><span class="sch-step-tag" aria-hidden="true">①</span></span>
           <span class="sch-badge" hidden>${S.after}</span>
+          <button type="button" class="sch-zoom-btn" data-sch-zoom aria-expanded="false">
+            <span class="sz-exp">${icon('expand')}${S.expand}</span>
+            <span class="sz-shr">${icon('close')}${S.shrink}</span>
+          </button>
         </div>
         <div class="sch-legend">
           <span class="lg ax-x" data-ax="x">x →</span>
@@ -62,10 +67,10 @@ export class Schematic {
       layer.className = 'sch-layer';
       const label = document.createElement('div');
       label.className = 'sch-layer-label';
-      label.innerHTML = `<span class="ax-y">Y${y}</span><span>${S.layers[y]}</span>`;
+      label.innerHTML = `<span class="ax-y">Y${y + 1}</span><span class="sch-sub">${S.layers[y]}</span>`;
       const tag = document.createElement('span');
       tag.className = 'sch-tag';
-      label.appendChild(tag);
+      label.append(tag);
       const grid = document.createElement('div');
       grid.className = 'sch-grid';
       for (let z = 0; z < 3; z++) {
@@ -125,7 +130,7 @@ export class Schematic {
       cl.toggle('check', check.has(i) && !win.has(i));
       cl.toggle('affected', affected.has(i));
       cl.toggle('entering', entering.has(i));
-      cl.toggle('changed', !!s.preview && m !== s.board[i]);
+      cl.toggle('changed', !!s.preview && m !== null && m !== s.board[i]);
       b.style.setProperty('--hl', hl);
       (b.firstElementChild as HTMLElement).textContent = m === 'O' ? '○' : m === 'X' ? '×' : '';
       const state = m === 'O' ? '〇' : m === 'X' ? '×' : S.empty;

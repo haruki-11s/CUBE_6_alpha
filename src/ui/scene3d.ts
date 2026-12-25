@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Axis, CubeMove, Mark, Player } from '../core/types';
+import type { Axis, CubeMove, Layer, Mark, Player } from '../core/types';
 import { fromIndex } from '../core/board';
 import { AXIS_INDEX, movePermutation } from '../core/cube';
 import type { Line } from '../core/lines';
@@ -13,6 +13,12 @@ type SlideMove = Extract<CubeMove, { kind: 'slide' }>;
 export type ViewPreset = 'iso' | 'front' | 'top' | 'side';
 
 export interface SceneOptions { demo?: boolean }
+export interface LayerPick { axis: Axis; layer: Layer }
+export interface CameraBasis {
+  rx: number; ry: number; rz: number;
+  ux: number; uy: number; uz: number;
+  fx: number; fy: number; fz: number;
+}
 export interface PreviewOptions {
   /** Lines that would be completed by the previewed move (hint). */
   lines?: { line: Line; player: Player }[];
@@ -27,12 +33,11 @@ const EXPLODE_SPACING = 1.85;
 const PIECE_R = 0.34;
 const AXES: readonly Axis[] = ['X', 'Y', 'Z'];
 const UP = new THREE.Vector3(0, 1, 0);
-const EMPTY_COLOR = new THREE.Color(0x4a5890);
-/** Cube in the owner's colour around each piece (faint fill, bright edges), so the board reads as claimed space. */
-const TINT_SIZE = 1.1;       // edge length; the cell pitch is BASE_SPACING
-// The scene is blue-tinted, so blue needs more opacity than red to show as strongly.
-const TINT_FILL: Readonly<Record<Player, number>> = { O: 0.15, X: 0.08 };
-const TINT_EDGE: Readonly<Record<Player, number>> = { O: 0.7, X: 0.6 };
+const EMPTY_COLOR = new THREE.Color(0x6b7ea0);
+/** Soft translucent cell highlight around each piece so occupied spaces glow gently in the piece's colour. */
+const TINT_SIZE = 1.08;
+const TINT_FILL: Readonly<Record<Player, number>> = { O: 0.13, X: 0.085 };
+const TINT_EDGE: Readonly<Record<Player, number>> = { O: 0.56, X: 0.48 };
 const VIEWS: Readonly<Record<ViewPreset, { theta: number; phi: number }>> = {
   iso: { theta: Math.PI / 4, phi: 1.0 },
   front: { theta: 0, phi: Math.PI / 2 - 0.1 },
@@ -53,6 +58,29 @@ function unitPos(i: number, out = new THREE.Vector3()): THREE.Vector3 {
 }
 function slideDir(m: SlideMove, out = new THREE.Vector3()): THREE.Vector3 {
   return axisVec(m.axis, out).multiplyScalar(m.dir === 'forward' ? -1 : 1);
+}
+/** Perpendicular lift vector for the "lift & place behind" slide motion (UP for X/Z, side-out for Y). */
+function slideLiftDir(m: SlideMove, out = new THREE.Vector3()): THREE.Vector3 {
+  if (m.axis === 'Y') return out.set(Math.SQRT1_2, 0, -Math.SQRT1_2);
+  return out.set(0, 1, 0);
+}
+/** 3-phase Lift -> Arc Over -> Dock Behind displacement for the leaving outer layer (u in 0..1). */
+function leapfrogOffset(u: number, d: THREE.Vector3, lift: THREE.Vector3, out = new THREE.Vector3()): THREE.Vector3 {
+  const LIFT_H = 1.68;
+  let liftK = 0;
+  let acrossK = 0;
+  if (u < 0.28) {
+    liftK = ease.outCubic(u / 0.28);
+    acrossK = 0;
+  } else if (u < 0.74) {
+    const p = (u - 0.28) / 0.46;
+    acrossK = ease.inOutCubic(p);
+    liftK = 1 + 0.16 * Math.sin(Math.PI * p);
+  } else {
+    acrossK = 1;
+    liftK = 1 - ease.inOutCubic((u - 0.74) / 0.26);
+  }
+  return out.copy(lift).multiplyScalar(LIFT_H * liftK).addScaledVector(d, -2 * acrossK);
 }
 
 type OpacityMat = THREE.Material & { opacity: number };
@@ -109,18 +137,20 @@ interface Particle {
   sprite: THREE.Sprite; tex: THREE.Texture; vel: THREE.Vector3;
   age: number; life: number; s0: number; s1: number; o0: number; drag: number; grav: number;
 }
-interface Ghost { mesh: THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>; from: number; to: number; mode: 'move' | 'leave' | 'enter' }
+interface Ghost { mesh: THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>; from: number; to: number; mode: 'move' | 'leap' }
 interface PreviewState { move: CubeMove; group: THREE.Group; ghosts: Ghost[]; moving: number[]; t0: number; pulse: Pulse[] }
 interface WinState { group: THREE.Group; pulse: Pulse[]; cells: Set<number> }
 interface CheckState { group: THREE.Group; pulse: Pulse[]; cells: Set<number> }
 interface GizmoState {
   scene: THREE.Scene; cam: THREE.OrthographicCamera;
-  letters: { el: HTMLElement; pos: THREE.Vector3 }[]; bg: HTMLElement; size: number; margin: number;
+  letters: { el: HTMLElement; pos: THREE.Vector3 }[]; bg: HTMLElement; size: number; margin: number; bottom: number;
 }
 
 export class Scene3D {
   onCellClick?: (index: number | null, raw: number | null) => void;
   onCellHover?: (index: number | null) => void;
+  /** Called each animation frame so camera-linked controls stay in sync. */
+  onCameraFrame?: () => void;
   /** Which cells are valid targets for the pointer right now. */
   pickFilter: (index: number) => boolean = () => true;
 
@@ -170,6 +200,10 @@ export class Scene3D {
   private win: WinState | null = null;
   private check: CheckState | null = null;
   private labelsOn = false;
+  private layerFocus: LayerPick | null = null;
+  private focusGroup: THREE.Group | null = null;
+  private focusPulse: Pulse[] = [];
+  private dragPreviewState: { move: RotateMove | SlideMove; frac: number } | null = null;
   private readonly labelEls = new Map<string, HTMLElement>();
   private labelEmph = new Set<string>();
   private gizmo: GizmoState | null = null;
@@ -214,53 +248,38 @@ export class Scene3D {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.autoClear = false;
 
     this.shared = new Set<unknown>([this.pieceGeo, this.ghostGeo, this.markerGeo, this.hitGeo, this.hitMat, this.tintGeo, this.tintEdgeGeo]);
 
-    this.scene.fog = new THREE.Fog(0x070914, 9, 24);
-    this.scene.add(new THREE.HemisphereLight(0xb4c8ff, 0x1c1236, 1.1));
-    const key = new THREE.DirectionalLight(0xffffff, 2.4);
-    key.position.set(5, 9, 7);
-    const rim = new THREE.DirectionalLight(0x7f9bff, 1.6);
-    rim.position.set(-7, 3, -6);
-    const under = new THREE.DirectionalLight(0xff8fd0, 0.45);
+    // Calm ethereal tabletop lighting (soft overhead key + crisp cool-white rim for luminous orb edge)
+    this.scene.fog = new THREE.Fog(0x141926, 12, 29);
+    this.scene.add(new THREE.HemisphereLight(0xc8dcff, 0x161c2e, 1.05));
+    const key = new THREE.DirectionalLight(0xf8fbff, 1.85);
+    key.position.set(5, 10, 7);
+    const rim = new THREE.DirectionalLight(0xdbeafe, 1.55);
+    rim.position.set(-7, 4, -6);
+    const under = new THREE.DirectionalLight(0x6f86b8, 0.52);
     under.position.set(0, -6, 3);
     this.scene.add(key, rim, under);
 
     this.scene.add(this.root, this.fx);
     this.root.add(this.gridGroup, this.overlay);
 
-    // Stars (parallax background)
+    // Calm tabletop space: no distracting space starfield
     {
-      const n = 900;
-      const pos = new Float32Array(n * 3);
-      const col = new Float32Array(n * 3);
-      const c = new THREE.Color();
-      for (let i = 0; i < n; i++) {
-        const r = 40 + Math.random() * 60;
-        const u = Math.random() * 2 - 1;
-        const th = Math.random() * Math.PI * 2;
-        const s = Math.sqrt(1 - u * u);
-        pos.set([r * s * Math.cos(th), r * u, r * s * Math.sin(th)], i * 3);
-        c.setHSL(0.58 + Math.random() * 0.22, 0.6, 0.6 + Math.random() * 0.35);
-        col.set([c.r, c.g, c.b], i * 3);
-      }
       const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      this.stars = new THREE.Points(geo, new THREE.PointsMaterial({
-        size: 0.55, map: glowTexture(), vertexColors: true, transparent: true, opacity: 0.85,
-        depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false,
-      }));
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
+      this.stars = new THREE.Points(geo, new THREE.PointsMaterial({ visible: false }));
+      this.stars.visible = false;
       this.scene.add(this.stars);
     }
 
-    // Floor light in the colour of the player to move
-    this.floor = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), basicMat(PLAYER_COLORS.O.hex, 0.3, true, { map: glowTexture(), fog: false }));
+    // Soft ambient floor light pool + quiet luminous turn ring
+    this.floor = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 9.2), basicMat(PLAYER_COLORS.O.hex, 0.24, true, { map: glowTexture(), fog: false }));
     this.floor.rotation.x = -Math.PI / 2;
-    this.floorRing = new THREE.Mesh(new THREE.RingGeometry(3.15, 3.2, 128), basicMat(PLAYER_COLORS.O.hex, 0.35, true, { fog: false, side: THREE.DoubleSide }));
+    this.floorRing = new THREE.Mesh(new THREE.RingGeometry(3.06, 3.11, 128), basicMat(PLAYER_COLORS.O.hex, 0.4, true, { fog: false, side: THREE.DoubleSide }));
     this.floorRing.rotation.x = -Math.PI / 2;
     this.scene.add(this.floor, this.floorRing);
 
@@ -268,18 +287,18 @@ export class Scene3D {
     this.buildCells();
 
     this.hoverGhost = new THREE.Mesh(this.pieceGeo, new THREE.MeshPhysicalMaterial({
-      color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.4, roughness: 0.3,
-      transparent: true, opacity: 0.4, depthWrite: false,
+      color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.16, roughness: 0.25,
+      transparent: true, opacity: 0.38, depthWrite: false,
     }));
     this.hoverGhost.visible = false;
-    this.selRing = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.03, 10, 64), basicMat(0xffffff, 0.95));
+    this.selRing = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.03, 10, 64), basicMat(0xe8edf5, 0.88));
     this.selRing.visible = false;
-    this.lastRing = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.015, 8, 64), basicMat(0xffffff, 0.55));
+    this.lastRing = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.017, 8, 64), basicMat(0xa8b8ce, 0.55));
     this.lastRing.visible = false;
     const lg = new THREE.BufferGeometry();
     lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
     this.moveLine = new THREE.Line(lg, new THREE.LineDashedMaterial({
-      color: 0xffffff, dashSize: 0.12, gapSize: 0.09, transparent: true, opacity: 0.75, toneMapped: false, depthTest: false,
+      color: 0xcbd5e1, dashSize: 0.12, gapSize: 0.09, transparent: true, opacity: 0.72, toneMapped: false, depthTest: false,
     }));
     this.moveLine.visible = false;
     this.root.add(this.hoverGhost, this.selRing, this.lastRing, this.moveLine);
@@ -318,31 +337,32 @@ export class Scene3D {
       g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
       return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity, toneMapped: false }));
     };
-    this.gridGroup.add(lines(inner, 0x3a4f8c, 0.3), lines(outer, 0x7fa6ff, 0.75));
-    // faint glass volume
-    this.gridGroup.add(new THREE.Mesh(new THREE.BoxGeometry(3, 3, 3), basicMat(0x4060c0, 0.045, false, { side: THREE.BackSide })));
+    this.gridGroup.add(lines(inner, 0x5c7299, 0.22), lines(outer, 0x9ab4de, 0.5));
+    // subtle smoked-sapphire cube volume
+    this.gridGroup.add(new THREE.Mesh(new THREE.BoxGeometry(3, 3, 3), basicMat(0x2d4375, 0.055, false, { side: THREE.BackSide })));
   }
 
   private buildCells(): void {
     for (let i = 0; i < 27; i++) {
       const group = new THREE.Group();
       const piece = new THREE.Mesh(this.pieceGeo, new THREE.MeshPhysicalMaterial({
-        color: 0xffffff, emissive: 0x000000, emissiveIntensity: 0.32, roughness: 0.22, metalness: 0.05,
-        clearcoat: 0.9, clearcoatRoughness: 0.12,
+        color: 0xffffff, emissive: 0x000000, emissiveIntensity: 0.34, roughness: 0.3, metalness: 0.04,
+        clearcoat: 0.48, clearcoatRoughness: 0.24,
+        sheen: 0.92, sheenRoughness: 0.28, sheenColor: new THREE.Color(0xeef6ff),
       }));
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: glowTexture(), transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+        map: glowTexture(), transparent: true, opacity: 0.44, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
       }));
-      glow.scale.setScalar(1.45);
+      glow.scale.setScalar(1.42);
       const symbol = new THREE.Sprite(new THREE.SpriteMaterial({ map: symbolTexture('O'), transparent: true, depthWrite: false, toneMapped: false }));
       symbol.scale.setScalar(0.4);
       const marker = new THREE.Mesh(this.markerGeo, new THREE.MeshBasicMaterial({
-        color: EMPTY_COLOR, transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false,
+        color: EMPTY_COLOR, transparent: true, opacity: 0.62, depthWrite: false, toneMapped: false,
       }));
       const halo = new THREE.Sprite(new THREE.SpriteMaterial({
         map: glowTexture(), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
       }));
-      halo.scale.setScalar(0.95);
+      halo.scale.setScalar(0.92);
       const hit = new THREE.Mesh(this.hitGeo, this.hitMat);
       hit.userData['index'] = i;
       this.hitMeshes.push(hit);
@@ -367,9 +387,10 @@ export class Scene3D {
   private buildLabels(): void {
     for (const a of AXES) {
       for (let k = 0; k < 3; k++) {
-        const el = document.createElement('div');
+        const el = document.createElement('span');
         el.className = `lbl3d ax-${a.toLowerCase()}`;
-        el.textContent = `${a}${k}`;
+        el.textContent = `${a}${k + 1}`;
+        el.setAttribute('aria-hidden', 'true');
         this.labelLayer.appendChild(el);
         this.labelEls.set(`${a}${k}`, el);
       }
@@ -401,11 +422,11 @@ export class Scene3D {
       this.labelLayer.appendChild(el);
       letters.push({ el, pos: dir.clone().multiplyScalar(1.62) });
     }
-    scene.add(new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false })));
+    scene.add(new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 8), new THREE.MeshBasicMaterial({ color: 0xcbd5e1, toneMapped: false })));
     const bg = document.createElement('div');
     bg.className = 'gz-bg';
     this.labelLayer.prepend(bg);
-    this.gizmo = { scene, cam, letters, bg, size: 84, margin: 10 };
+    this.gizmo = { scene, cam, letters, bg, size: 84, margin: 10, bottom: 10 };
   }
 
   // ═════════════════════════════ Board state ═══════════════════════════════
@@ -493,6 +514,150 @@ export class Scene3D {
   setExplode(on: boolean): void { this.spacingTarget = on ? EXPLODE_SPACING : BASE_SPACING; }
   setLabelsVisible(on: boolean): void { this.labelsOn = on; }
 
+  /** Live camera orthonormal basis in world space (right, up, toward-viewer) for 1:1 linked UI previews. */
+  getCameraBasis(): CameraBasis {
+    this.camera.updateMatrixWorld();
+    const e = this.camera.matrixWorld.elements;
+    return {
+      rx: e[0], ry: e[1], rz: e[2],
+      ux: e[4], uy: e[5], uz: e[6],
+      fx: e[8], fy: e[9], fz: e[10],
+    };
+  }
+
+  /** Projects a cube-unit point (cell centers at -1..+1, outer face at ±1.5) to stage pixels. */
+  projectUnit(ux: number, uy: number, uz: number): { x: number; y: number; z: number } {
+    const w = this.canvas.clientWidth || 1, h = this.canvas.clientHeight || 1;
+    this.v1.set(ux * this.spacing, uy * this.spacing, uz * this.spacing).project(this.camera);
+    return {
+      x: ((this.v1.x + 1) / 2) * w,
+      y: ((1 - this.v1.y) / 2) * h,
+      z: this.v1.z,
+    };
+  }
+
+  /** Screen-space unit direction vectors of +X, +Y, +Z (dx right, dy down) and dot product toward camera. */
+  getAxisScreenVectors(): Record<Axis, { dx: number; dy: number; len: number; towardCam: number }> {
+    const o = this.projectUnit(0, 0, 0);
+    const camDir = this.camera.position.clone().normalize();
+    const out = {} as Record<Axis, { dx: number; dy: number; len: number; towardCam: number }>;
+    for (const a of AXES) {
+      const av = axisVec(a);
+      const p = this.projectUnit(av.x, av.y, av.z);
+      const vx = p.x - o.x, vy = p.y - o.y;
+      const len = Math.hypot(vx, vy) || 1;
+      out[a] = { dx: vx / len, dy: vy / len, len, towardCam: av.dot(camDir) };
+    }
+    return out;
+  }
+
+  /** Returns the current edge-label anchor signs for an axis (`[b, c]` on the two orthogonal axes). */
+  getLabelAnchor(a: Axis, k: number): { x: number; y: number; z: number } {
+    const p = this.labelPos(a, k, new THREE.Vector3());
+    return { x: p.x / this.spacing, y: p.y / this.spacing, z: p.z / this.spacing };
+  }
+
+  /** Live tactile drag preview: rotates a slice or shifts the cube by fraction (-1..1). */
+  setDragPreview(move: RotateMove | SlideMove | null, frac: number): void {
+    if (this.animating > 0) return;
+    if (!move || Math.abs(frac) < 1e-4) {
+      if (this.dragPreviewState) {
+        this.dragPreviewState = null;
+        for (const c of this.cells) {
+          if (!c.busy) {
+            this.home(c.index, c.group.position);
+            c.group.quaternion.identity();
+          }
+        }
+      }
+      return;
+    }
+    const f = clamp(frac, -1.15, 1.15);
+    this.dragPreviewState = { move, frac: f };
+    const s = this.spacing;
+    if (move.kind === 'rotate') {
+      const ax = AXIS_INDEX[move.axis];
+      const av = axisVec(move.axis);
+      const pivot = av.clone().multiplyScalar((move.layer - 1) * s);
+      const angle = (move.dir === 'CCW' ? 1 : -1) * (Math.PI / 2) * f;
+      const q = new THREE.Quaternion().setFromAxisAngle(av, angle);
+      for (const c of this.cells) {
+        if (c.busy) continue;
+        this.home(c.index, c.group.position);
+        c.group.quaternion.identity();
+        if (fromIndex(c.index)[ax] === move.layer) {
+          c.group.position.sub(pivot).applyQuaternion(q).add(pivot);
+          c.group.quaternion.copy(q);
+        }
+      }
+    } else {
+      const u = clamp(Math.abs(f), 0, 1);
+      const ax = AXIS_INDEX[move.axis];
+      const leavingCoord = move.dir === 'forward' ? 0 : 2;
+      const d = slideDir(move);
+      const lift = slideLiftDir(move);
+      const leapOff = leapfrogOffset(u, d, lift).multiplyScalar(s);
+      const stayK = u < 0.22 ? 0 : u < 0.76 ? ease.inOutCubic((u - 0.22) / 0.54) : 1;
+      const stayOff = d.clone().multiplyScalar(s * stayK);
+      for (const c of this.cells) {
+        if (c.busy) continue;
+        const isLeaving = fromIndex(c.index)[ax] === leavingCoord;
+        this.home(c.index, c.group.position).add(isLeaving ? leapOff : stayOff);
+        c.group.quaternion.identity();
+      }
+    }
+  }
+
+  setLayerFocus(focus: LayerPick | null): void {
+    const same = (!!focus && !!this.layerFocus && focus.axis === this.layerFocus.axis && focus.layer === this.layerFocus.layer)
+      || (!focus && !this.layerFocus);
+    if (same) return;
+    this.layerFocus = focus;
+    this.clearFocusGroup();
+    if (!focus) return;
+    const color = AXIS_COLORS[focus.axis].hex;
+    const ax = AXIS_INDEX[focus.axis];
+    const center = new THREE.Vector3();
+    center.setComponent(ax, focus.layer - 1);
+    // Outer protruding architectural frame (noticeably larger than the 3×3 cube silhouette)
+    const outerSize: [number, number, number] = [3.42, 3.42, 3.42];
+    outerSize[ax] = 1.08;
+    const outerGeo = new THREE.BoxGeometry(...outerSize);
+    const innerSize: [number, number, number] = [3.14, 3.14, 3.14];
+    innerSize[ax] = 1.02;
+    const innerGeo = new THREE.BoxGeometry(...innerSize);
+    const group = new THREE.Group();
+    const plateMat = basicMat(color, 0.13);
+    const plate = new THREE.Mesh(outerGeo, plateMat);
+    const outerEdgeMat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.96, toneMapped: false, depthTest: false });
+    const outerEdges = new THREE.LineSegments(new THREE.EdgesGeometry(outerGeo), outerEdgeMat);
+    outerEdges.renderOrder = 5;
+    const innerEdgeMat = new THREE.LineBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.42, toneMapped: false, depthTest: false });
+    const innerEdges = new THREE.LineSegments(new THREE.EdgesGeometry(innerGeo), innerEdgeMat);
+    innerEdges.renderOrder = 4;
+    innerGeo.dispose();
+    plate.position.copy(center);
+    outerEdges.position.copy(center);
+    innerEdges.position.copy(center);
+    group.add(plate, outerEdges, innerEdges);
+    group.visible = this.preview === null;
+    this.overlay.add(group);
+    this.focusGroup = group;
+    this.focusPulse = [
+      { mat: plateMat, base: 0.13 },
+      { mat: outerEdgeMat, base: 0.96 },
+      { mat: innerEdgeMat, base: 0.42 },
+    ];
+  }
+
+  private clearFocusGroup(): void {
+    if (!this.focusGroup) return;
+    this.overlay.remove(this.focusGroup);
+    disposeTree(this.focusGroup, this.shared);
+    this.focusGroup = null;
+    this.focusPulse = [];
+  }
+
   // ═══════════════════════════ Cube-move preview ═══════════════════════════
 
   setCubeMovePreview(move: CubeMove | null, opts: PreviewOptions = {}): void {
@@ -526,19 +691,23 @@ export class Scene3D {
         if (!mark || perm[i] === i) continue;
         moving.push(i);
         if (move.kind === 'slide' && fromIndex(i)[AXIS_INDEX[move.axis]] === leavingCoord) {
-          ghosts.push({ mesh: this.makeGhost(mark), from: i, to: perm[i], mode: 'leave' });
-          ghosts.push({ mesh: this.makeGhost(mark), from: i, to: perm[i], mode: 'enter' });
+          ghosts.push({ mesh: this.makeGhost(mark), from: i, to: perm[i], mode: 'leap' });
         } else {
           ghosts.push({ mesh: this.makeGhost(mark), from: i, to: perm[i], mode: 'move' });
         }
       }
       for (const g of ghosts) this.root.add(g.mesh);
-      for (const i of moving) this.setDim(this.cells[i], 0.3);
+      for (const i of moving) this.setDim(this.cells[i], 0.52);
     }
     this.preview = { move, group, ghosts, moving, t0: this.time, pulse };
+    if (this.focusGroup) this.focusGroup.visible = false;
   }
 
   private clearPreview(): void {
+    if (this.focusGroup?.visible) {
+      const fk = 0.82 + 0.18 * Math.sin(this.time * 3.0);
+      for (const fp of this.focusPulse) fp.mat.opacity = fp.base * fk;
+    }
     const p = this.preview;
     if (!p) return;
     this.overlay.remove(p.group);
@@ -549,13 +718,14 @@ export class Scene3D {
     }
     for (const i of p.moving) if (!this.cells[i].busy) this.setDim(this.cells[i], 1);
     this.preview = null;
+    if (this.focusGroup) this.focusGroup.visible = true;
   }
 
   private makeGhost(mark: Player): Ghost['mesh'] {
     const P = PLAYER_COLORS[mark];
     return new THREE.Mesh(this.ghostGeo, new THREE.MeshStandardMaterial({
-      color: P.light, emissive: P.hex, emissiveIntensity: 0.9, roughness: 0.35,
-      transparent: true, opacity: 0.6, depthWrite: false,
+      color: P.hex, emissive: P.hex, emissiveIntensity: 0.2, roughness: 0.25,
+      transparent: true, opacity: 0.72, depthWrite: false,
     }));
   }
 
@@ -563,17 +733,17 @@ export class Scene3D {
     const ax = AXIS_INDEX[m.axis];
     const center = new THREE.Vector3();
     center.setComponent(ax, m.layer - 1);
-    const size: [number, number, number] = [3.12, 3.12, 3.12];
-    size[ax] = 1.04;
+    const size: [number, number, number] = [3.36, 3.36, 3.36];
+    size[ax] = 1.06;
     const geo = new THREE.BoxGeometry(...size);
-    const plateMat = basicMat(color, 0.16 * k);
+    const plateMat = basicMat(color, 0.085 * k);
     const plate = new THREE.Mesh(geo, plateMat);
     const edgeMat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.95 * k, toneMapped: false, depthTest: false });
     const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat);
     edges.renderOrder = 5;
     plate.position.copy(center);
     edges.position.copy(center);
-    pulse.push({ mat: plateMat, base: 0.16 * k }, { mat: edgeMat, base: 0.95 * k });
+    pulse.push({ mat: plateMat, base: 0.085 * k }, { mat: edgeMat, base: 0.95 * k });
 
     const arrow = this.makeArcArrow(color, m.dir === 'CCW', pulse, k);
     arrow.position.copy(center);
@@ -588,8 +758,8 @@ export class Scene3D {
     const inner = new THREE.Group();
     outer.add(inner);
     const R = 2.3, arc = Math.PI * 1.5, a0 = Math.PI * 0.12;
-    const coreMat = basicMat(color, 0.95 * k, false, { side: THREE.DoubleSide });
-    const glowMat = basicMat(color, 0.22 * k, true, { side: THREE.DoubleSide });
+    const coreMat = basicMat(color, 0.92 * k, false, { side: THREE.DoubleSide });
+    const glowMat = basicMat(color, 0.14 * k, false, { side: THREE.DoubleSide });
     pulse.push({ mat: coreMat, base: 0.95 * k }, { mat: glowMat, base: 0.22 * k });
     const core = new THREE.Mesh(new THREE.TorusGeometry(R, 0.04, 8, 120, arc), coreMat);
     const glow = new THREE.Mesh(new THREE.TorusGeometry(R, 0.12, 8, 120, arc), glowMat);
@@ -609,53 +779,75 @@ export class Scene3D {
     const ax = AXIS_INDEX[m.axis];
     const d = slideDir(m);
     const q = new THREE.Quaternion().setFromUnitVectors(UP, d);
-    const coreMat = basicMat(color, 0.95 * k);
-    const glowMat = basicMat(color, 0.2 * k, true);
-    pulse.push({ mat: coreMat, base: 0.95 * k }, { mat: glowMat, base: 0.2 * k });
 
-    // Through-arrow along the movement direction
-    const len = 4.2;
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, len, 12), coreMat);
-    const shaftGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, len, 12, 1, true), glowMat);
-    for (const s of [shaft, shaftGlow]) {
-      s.quaternion.copy(q);
-      s.position.copy(d).multiplyScalar(-0.15);
-    }
-    const head = new THREE.Mesh(new THREE.ConeGeometry(0.21, 0.52, 18), coreMat);
-    head.quaternion.copy(q);
-    head.position.copy(d).multiplyScalar(len / 2 + 0.1);
-    group.add(shaft, shaftGlow, head);
-
-    // The slice that leaves the cube (and wraps around)
-    const size: [number, number, number] = [3.12, 3.12, 3.12];
+    // Lift-and-Place-Behind guide: highlight lifted outer layer -> elevated parabolic jump arch -> back landing slot
+    const lift = slideLiftDir(m);
+    const size: [number, number, number] = [3.26, 3.26, 3.26];
     size[ax] = 1.04;
     const plateGeo = new THREE.BoxGeometry(...size);
-    const plateMat = basicMat(color, 0.1 * k);
+    const plateMat = basicMat(color, 0.12 * k);
     const plate = new THREE.Mesh(plateGeo, plateMat);
-    plate.position.copy(d);
-    const edgeMat = new THREE.LineDashedMaterial({
-      color, dashSize: 0.14, gapSize: 0.1, transparent: true, opacity: 0.85 * k, toneMapped: false, depthTest: false,
-    });
+    plate.position.copy(d).addScaledVector(lift, 0.26);
+    const edgeMat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.96 * k, toneMapped: false, depthTest: false });
     const edges = new THREE.LineSegments(new THREE.EdgesGeometry(plateGeo), edgeMat);
-    edges.computeLineDistances();
-    edges.position.copy(d);
-    pulse.push({ mat: plateMat, base: 0.1 * k }, { mat: edgeMat, base: 0.85 * k });
-    group.add(plate, edges);
+    edges.position.copy(plate.position);
+    edges.renderOrder = 5;
 
-    // Wrap-around arch: leaving end → over the cube → entry end
-    const u = new THREE.Vector3();
-    u.setComponent(m.axis === 'Y' ? 2 : 1, 1);
-    const P = (a: number, b: number): THREE.Vector3 => d.clone().multiplyScalar(a).addScaledVector(u, b);
-    const curve = new THREE.CatmullRomCurve3([P(1.95, 0.5), P(2.05, 1.8), P(0, 2.2), P(-2.05, 1.8), P(-2.3, 0.85), P(-2.0, 0.1)]);
-    const archMat = basicMat(color, 0.7 * k);
-    pulse.push({ mat: archMat, base: 0.7 * k });
-    const arch = new THREE.Mesh(new THREE.TubeGeometry(curve, 80, 0.03, 8, false), archMat);
+    const entryEdgeMat = new THREE.LineDashedMaterial({
+      color: 0xe2e8f0, dashSize: 0.14, gapSize: 0.1, transparent: true, opacity: 0.62 * k, toneMapped: false, depthTest: false,
+    });
+    const entryEdges = new THREE.LineSegments(new THREE.EdgesGeometry(plateGeo), entryEdgeMat);
+    entryEdges.computeLineDistances();
+    entryEdges.position.copy(d).multiplyScalar(-1);
+    pulse.push({ mat: plateMat, base: 0.12 * k }, { mat: edgeMat, base: 0.96 * k }, { mat: entryEdgeMat, base: 0.62 * k });
+    group.add(plate, edges, entryEdges);
+
+    // Crisp, unobstructed lift-up -> leap-over -> dock-behind bridge arrow outside the cube silhouette
+    const P = (alongD: number, alongLift: number): THREE.Vector3 =>
+      d.clone().multiplyScalar(alongD).addScaledVector(lift, alongLift);
+    const isY = m.axis === 'Y';
+    const curve = isY
+      ? new THREE.CatmullRomCurve3([
+          P(1.0, 1.82),
+          P(1.0, 2.58),
+          P(0.0, 2.86),
+          P(-1.0, 2.58),
+          P(-1.0, 2.02),
+        ])
+      : new THREE.CatmullRomCurve3([
+          P(1.02, 1.56),
+          P(1.02, 2.38),
+          P(0.0, 2.74),
+          P(-1.02, 2.38),
+          P(-1.02, 1.84),
+        ]);
+    const brightColor = new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.34).getHex();
+    // Keep the core arch & arrowhead crisp and solid while the additive halo gently breathes
+    const archMat = basicMat(brightColor, 0.98 * k, false, { fog: false, depthTest: false });
+    const archGlowMat = basicMat(color, 0.36 * k, true, { fog: false, depthTest: false });
+    pulse.push({ mat: archGlowMat, base: 0.36 * k });
+    const archCore = new THREE.Mesh(new THREE.TubeGeometry(curve, 72, 0.068, 12, false), archMat);
+    const archGlow = new THREE.Mesh(new THREE.TubeGeometry(curve, 72, 0.16, 12, false), archGlowMat);
+    archCore.renderOrder = 8;
+    archGlow.renderOrder = 7;
+    group.add(archGlow, archCore);
     const end = curve.getPoint(1);
     const tan = curve.getTangent(1).normalize();
-    const head2 = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.34, 14), archMat);
-    head2.position.copy(end).addScaledVector(tan, 0.1);
-    head2.quaternion.setFromUnitVectors(UP, tan);
-    group.add(arch, head2);
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.56, 20), archMat);
+    head.position.copy(end).addScaledVector(tan, 0.16);
+    head.quaternion.setFromUnitVectors(UP, tan);
+    head.renderOrder = 9;
+    group.add(head);
+
+    // Subtle forward shift chevron for the remaining 2 layers
+    const shiftLen = 1.6;
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, shiftLen, 10), basicMat(0xe2e8f0, 0.36 * k, false, { fog: false }));
+    shaft.quaternion.copy(q);
+    shaft.position.copy(d).multiplyScalar(-0.2);
+    const sHead = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.28, 12), basicMat(0xe2e8f0, 0.42 * k, false, { fog: false }));
+    sHead.quaternion.copy(q);
+    sHead.position.copy(d).multiplyScalar(0.72);
+    group.add(shaft, sHead);
   }
 
   /** Glowing cylinder through a line of 3 cells (overlay / unit coordinates). */
@@ -668,8 +860,8 @@ export class Scene3D {
     const g = new THREE.Group();
     g.position.copy(a).add(b).multiplyScalar(0.5);
     g.quaternion.setFromUnitVectors(UP, dir);
-    const coreMat = basicMat(color, 0.95 * strength, true);
-    const haloMat = basicMat(color, 0.22 * strength, true);
+    const coreMat = basicMat(color, 0.9 * strength, false);
+    const haloMat = basicMat(color, 0.16 * strength, false);
     g.add(
       new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 12, 1, true), coreMat),
       new THREE.Mesh(new THREE.CylinderGeometry(r * 3.2, r * 3.2, len, 16, 1, true), haloMat),
@@ -862,82 +1054,67 @@ export class Scene3D {
     }
   }
 
+  /**
+   * "Lift & Place Behind" slide animation:
+   * 1) Lift the leading outer layer cleanly out of the cube,
+   * 2) Arc it gracefully over to the opposite back end while the other 2 layers glide forward 1 step,
+   * 3) Dock it smoothly into the vacated back slot.
+   */
   async animateSlide(move: SlideMove, newBoard: Mark[]): Promise<void> {
     this.animating++;
     this.clearPreview();
     const ax = AXIS_INDEX[move.axis];
-    const d = slideDir(move).multiplyScalar(this.spacing);
+    const s = this.spacing;
+    const d = slideDir(move);
+    const lift = slideLiftDir(move);
     const leavingCoord = move.dir === 'forward' ? 0 : 2;
-    const perm = movePermutation(move);
     const leaving = this.cells.filter(c => fromIndex(c.index)[ax] === leavingCoord);
-    const clones: {
-      mesh: THREE.Mesh<THREE.SphereGeometry, THREE.MeshPhysicalMaterial>; glow: THREE.Sprite;
-      tint: Tint; mark: Player; from: THREE.Vector3; to: THREE.Vector3;
-    }[] = [];
+    const staying = this.cells.filter(c => fromIndex(c.index)[ax] !== leavingCoord);
+
+    const size: [number, number, number] = [3.16 * s, 3.16 * s, 3.16 * s];
+    size[ax] = 1.02 * s;
+    const trayGeo = new THREE.BoxGeometry(...size);
+    const trayMat = basicMat(AXIS_COLORS[move.axis].hex, 0);
+    const trayEdgeMat = new THREE.LineBasicMaterial({
+      color: AXIS_COLORS[move.axis].hex, transparent: true, opacity: 0, toneMapped: false, depthTest: false,
+    });
+    const tray = new THREE.Group();
+    tray.add(new THREE.Mesh(trayGeo, trayMat), new THREE.LineSegments(new THREE.EdgesGeometry(trayGeo), trayEdgeMat));
+    const trayHome = d.clone().multiplyScalar(s);
+    tray.position.copy(trayHome);
+    this.root.add(tray);
+
+    const starts = this.cells.map(c => this.home(c.index));
+    const leapOff = new THREE.Vector3();
     try {
-      for (const c of leaving) {
-        c.busy = true;
-        this.setDim(c, 0.999);
-        if (!c.mark) continue;
-        const P = PLAYER_COLORS[c.mark];
-        const mesh = new THREE.Mesh(this.pieceGeo, c.piece.material.clone());
-        mesh.material.transparent = true;
-        mesh.material.opacity = 0;
-        const glow = new THREE.Sprite(c.glow.material.clone());
-        glow.material.color.setHex(P.glow);
-        glow.scale.setScalar(1.45);
-        const tint = this.makeTint();
-        tintColor(tint, c.mark);
-        const to = this.home(perm[c.index]);
-        const from = to.clone().sub(d);
-        mesh.position.copy(from);
-        glow.position.copy(from);
-        tint.fill.position.copy(from);
-        this.root.add(mesh, glow, tint.fill);
-        clones.push({ mesh, glow, tint, mark: c.mark, from, to });
-      }
-      const starts = this.cells.map(c => this.home(c.index));
-      await tween(600, t => {
-        const e = ease.inOutCubic(t);
-        for (const c of this.cells) c.group.position.copy(starts[c.index]).addScaledVector(d, e);
+      await tween(780, u => {
+        leapfrogOffset(u, d, lift, leapOff).multiplyScalar(s);
+        const stayK = u < 0.22 ? 0 : u < 0.76 ? ease.inOutCubic((u - 0.22) / 0.54) : 1;
+        const trayVis = Math.sin(Math.PI * u);
+        trayMat.opacity = 0.14 * trayVis;
+        trayEdgeMat.opacity = 0.92 * trayVis;
+        tray.position.copy(trayHome).add(leapOff);
+
+        const popScale = 1 + 0.05 * Math.sin(Math.PI * u);
         for (const c of leaving) {
-          const o = 1 - e;
-          c.piece.material.opacity = o;
-          c.glow.material.opacity = 0.5 * o;
-          c.symbol.material.opacity = o;
-          c.marker.material.opacity = 0.6 * o;
-          tintAlpha(c.tint, c.mark, o);
-          c.piece.scale.setScalar(1 - 0.35 * e);
-          c.tint.fill.scale.setScalar(1 - 0.35 * e);
+          c.group.position.copy(starts[c.index]).add(leapOff);
+          c.piece.scale.setScalar(popScale);
         }
-        for (const k of clones) {
-          k.mesh.position.lerpVectors(k.from, k.to, e);
-          k.glow.position.copy(k.mesh.position);
-          k.tint.fill.position.copy(k.mesh.position);
-          k.mesh.material.opacity = e;
-          k.glow.material.opacity = 0.5 * e;
-          tintAlpha(k.tint, k.mark, e);
-          k.mesh.scale.setScalar(0.65 + 0.35 * e);
-          k.tint.fill.scale.setScalar(0.65 + 0.35 * e);
+        for (const c of staying) {
+          c.group.position.copy(starts[c.index]).addScaledVector(d, s * stayK);
         }
       }, ease.linear);
-      for (const c of this.cells) this.home(c.index, c.group.position);
-      for (const c of leaving) c.busy = false;
-      this.setBoard(newBoard);
-      this.shake(0.04, 0.16);
-    } finally {
-      for (const k of clones) {
-        this.root.remove(k.mesh, k.glow, k.tint.fill);
-        k.mesh.material.dispose();
-        k.glow.material.dispose();
-        k.tint.fill.material.dispose();
-        k.tint.edge.material.dispose();
-      }
-      for (const c of leaving) {
-        c.busy = false;
+
+      for (const c of this.cells) {
+        this.home(c.index, c.group.position);
         c.piece.scale.setScalar(1);
-        c.tint.fill.scale.setScalar(1);
       }
+      this.setBoard(newBoard);
+      this.shake(0.045, 0.18);
+    } finally {
+      this.root.remove(tray);
+      disposeTree(tray, this.shared);
+      for (const c of leaving) c.piece.scale.setScalar(1);
       this.animating--;
     }
   }
@@ -973,7 +1150,7 @@ export class Scene3D {
     let pool = this.pools.get(tex);
     if (!pool) { pool = []; this.pools.set(tex, pool); }
     const sprite = pool.pop() ?? new THREE.Sprite(new THREE.SpriteMaterial({
-      map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+      map: tex, transparent: true, depthWrite: false, blending: THREE.NormalBlending, toneMapped: false,
     }));
     sprite.material.color.setHex(color);
     sprite.material.opacity = o0;
@@ -1029,6 +1206,9 @@ export class Scene3D {
 
   zoomBy(f: number): void { this.zoomT = clamp(this.zoomT * f, 0.55, 1.9); }
 
+  /** Re-measures host container and CSS custom properties (e.g. --gizmo-top) after layout changes. */
+  syncLayout(): void { this.resize(); }
+
   private resize(): void {
     const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight);
     this.renderer.setSize(w, h, false);
@@ -1039,11 +1219,23 @@ export class Scene3D {
     // fit the cube plus its guides (arc arrows reach ~2.9 units from the centre)
     this.fitRadius = Math.max(7.6, 3.3 / Math.sin(Math.min(vfov, hfov) / 2));
     if (this.gizmo) {
-      const size = Math.round(clamp(Math.min(w, h) * 0.17, 64, 92));
+      const compact = w <= 540;
+      const size = compact ? 50 : Math.round(clamp(Math.min(w, h) * 0.17, 64, 92));
+      const margin = compact ? 8 : 12;
+      const topOffset = parseFloat(getComputedStyle(this.host).getPropertyValue('--gizmo-top')) || 0;
+      // Top-left on both PC and mobile, offset below the floating topbar via --gizmo-top
+      const bottom = Math.max(margin, h - size - margin - topOffset);
       this.gizmo.size = size;
+      this.gizmo.margin = margin;
+      this.gizmo.bottom = bottom;
       this.gizmo.bg.style.width = this.gizmo.bg.style.height = `${size}px`;
-      this.gizmo.bg.style.left = `${this.gizmo.margin}px`;
-      this.gizmo.bg.style.bottom = `${this.gizmo.margin}px`;
+      this.gizmo.bg.style.left = `${margin}px`;
+      this.gizmo.bg.style.bottom = `${bottom}px`;
+    }
+    if (this.last > 0 && !this.disposed) {
+      this.render();
+      this.updateLabels();
+      this.onCameraFrame?.();
     }
   }
 
@@ -1115,7 +1307,11 @@ export class Scene3D {
     };
     listen('pointerup', end);
     listen('pointercancel', end);
-    listen('pointerleave', e => { if (e.pointerType !== 'touch' && this.pointers.size === 0) this.emitHover(null); });
+    listen('pointerleave', e => {
+      if (e.pointerType !== 'touch' && this.pointers.size === 0) {
+        this.emitHover(null);
+      }
+    });
     listen('wheel', e => {
       e.preventDefault();
       this.zoomBy(Math.exp(e.deltaY * 0.0012));
@@ -1178,6 +1374,7 @@ export class Scene3D {
     this.updateFx(dt);
     this.render();
     this.updateLabels();
+    this.onCameraFrame?.();
   };
 
   private updateCamera(dt: number): void {
@@ -1203,8 +1400,7 @@ export class Scene3D {
     this.turnColor.lerp(this.turnColorTarget, 1 - Math.exp(-dt * 4));
     this.floor.material.color.copy(this.turnColor);
     this.floorRing.material.color.copy(this.turnColor);
-    this.floorRing.material.opacity = 0.28 + 0.08 * Math.sin(this.time * 1.6);
-    this.stars.rotation.y += dt * 0.006;
+    this.floorRing.material.opacity = 0.34 + 0.1 * Math.sin(this.time * 1.6);
   }
 
   private updateSpacing(dt: number): void {
@@ -1215,7 +1411,9 @@ export class Scene3D {
   }
 
   private applySpacing(): void {
-    for (const c of this.cells) if (!c.busy) this.home(c.index, c.group.position);
+    if (!this.dragPreviewState) {
+      for (const c of this.cells) if (!c.busy) this.home(c.index, c.group.position);
+    }
     this.gridGroup.scale.setScalar(this.spacing);
     this.overlay.scale.setScalar(this.spacing);
     this.floor.position.y = this.floorRing.position.y = -(1.5 * this.spacing + 1.15);
@@ -1232,12 +1430,12 @@ export class Scene3D {
       const isW = !!this.win?.cells.has(i);
       const isC = !isW && !!this.check?.cells.has(i);
       if (c.mark) {
-        let glowO = 0.5, scale = 1, emi = 0.32;
-        if (isT) { glowO = 0.62 + 0.25 * Math.sin(t * 4 + i); emi = 0.45; }
-        if (isH) { glowO = 0.95; scale = 1.08; emi = 0.6; }
-        if (isS) { glowO = 1; scale = 1.1 + 0.03 * Math.sin(t * 6); emi = 0.7; }
-        if (isW) { const k = 0.5 + 0.5 * Math.sin(t * 5); glowO = 0.75 + 0.5 * k; scale = 1.06 + 0.08 * k; emi = 0.42 + 0.3 * k; }
-        if (isC) { const k = 0.5 + 0.5 * Math.sin(t * 7); glowO = Math.max(glowO, 0.7 + 0.3 * k); emi = Math.max(emi, 0.45 + 0.25 * k); }
+        let glowO = 0.44, scale = 1, emi = 0.34;
+        if (isT) { glowO = 0.56 + 0.22 * Math.sin(t * 4 + i); emi = 0.45; }
+        if (isH) { glowO = 0.82; scale = 1.08; emi = 0.56; }
+        if (isS) { glowO = 0.92; scale = 1.1 + 0.03 * Math.sin(t * 6); emi = 0.64; }
+        if (isW) { const k = 0.5 + 0.5 * Math.sin(t * 5); glowO = 0.68 + 0.4 * k; scale = 1.06 + 0.07 * k; emi = 0.44 + 0.26 * k; }
+        if (isC) { const k = 0.5 + 0.5 * Math.sin(t * 7); glowO = Math.max(glowO, 0.64 + 0.26 * k); emi = Math.max(emi, 0.44 + 0.22 * k); }
         c.piece.material.emissiveIntensity = emi;
         if (!c.busy) {
           c.piece.scale.setScalar(scale);
@@ -1319,6 +1517,10 @@ export class Scene3D {
       const ck = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(this.time * 7));
       for (const p of this.check.pulse) p.mat.opacity = p.base * ck;
     }
+    if (this.focusGroup?.visible) {
+      const fk = 0.82 + 0.18 * Math.sin(this.time * 3.0);
+      for (const fp of this.focusPulse) fp.mat.opacity = fp.base * fk;
+    }
     const p = this.preview;
     if (!p) return;
     for (const q of p.pulse) q.mat.opacity = q.base * pulseK;
@@ -1339,12 +1541,17 @@ export class Scene3D {
           .applyAxisAngle(this.v3, (m.dir === 'CCW' ? 1 : -1) * Math.PI / 2 * k)
           .add(this.v2);
       } else {
-        slideDir(m, this.v3).multiplyScalar(s);
-        if (g.mode === 'enter') this.home(g.to, pos).addScaledVector(this.v3, k - 1);
-        else this.home(g.from, pos).addScaledVector(this.v3, k);
+        slideDir(m, this.v3);
+        if (g.mode === 'leap') {
+          const lift = slideLiftDir(m, this.v1);
+          leapfrogOffset(k, this.v3, lift, this.v2).multiplyScalar(s);
+          this.home(g.from, pos).add(this.v2);
+        } else {
+          const stayK = k < 0.22 ? 0 : k < 0.76 ? ease.inOutCubic((k - 0.22) / 0.54) : 1;
+          this.home(g.from, pos).addScaledVector(this.v3, s * stayK);
+        }
       }
-      const base = 0.62 * fade;
-      g.mesh.material.opacity = g.mode === 'leave' ? base * (1 - k) : g.mode === 'enter' ? base * k : base;
+      g.mesh.material.opacity = 0.78 * fade;
     }
   }
 
@@ -1384,8 +1591,8 @@ export class Scene3D {
       g.cam.lookAt(0, 0, 0);
       r.clearDepth();
       r.setScissorTest(true);
-      r.setScissor(g.margin, g.margin, g.size, g.size);
-      r.setViewport(g.margin, g.margin, g.size, g.size);
+      r.setScissor(g.margin, g.bottom, g.size, g.size);
+      r.setViewport(g.margin, g.bottom, g.size, g.size);
       r.render(g.scene, g.cam);
       r.setScissorTest(false);
       r.setViewport(0, 0, w, h);
@@ -1440,13 +1647,16 @@ export class Scene3D {
     if (this.labelsOn) {
       this.chooseLabelEdges(w, h);
       const anyEmph = this.labelEmph.size > 0;
+      const focKey = this.layerFocus ? `${this.layerFocus.axis}${this.layerFocus.layer}` : null;
       for (const [key, el] of this.labelEls) {
         this.labelPos(key[0] as Axis, Number(key[1]), this.v1).project(this.camera);
         const x = clamp(((this.v1.x + 1) / 2) * w, 16, w - 16), y = clamp(((1 - this.v1.y) / 2) * h, 12, h - 12);
         const em = this.labelEmph.has(key);
-        el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) scale(${em ? 1.25 : 1})`;
+        const foc = !em && focKey === key;
+        el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) scale(${em ? 1.24 : foc ? 1.14 : 1})`;
         el.classList.toggle('emph', em);
-        el.classList.toggle('faded', anyEmph && !em);
+        el.classList.toggle('focus', foc);
+        el.classList.toggle('faded', (anyEmph && !em && !foc));
       }
     }
     const g = this.gizmo;
@@ -1454,7 +1664,7 @@ export class Scene3D {
       for (const L of g.letters) {
         this.v1.copy(L.pos).project(g.cam);
         const x = g.margin + ((this.v1.x + 1) / 2) * g.size;
-        const y = h - g.margin - ((this.v1.y + 1) / 2) * g.size;
+        const y = h - g.bottom - ((this.v1.y + 1) / 2) * g.size;
         L.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
       }
     }
@@ -1469,6 +1679,7 @@ export class Scene3D {
     this.ro?.disconnect();
     for (const f of this.disposers) f();
     this.clearPreview();
+    this.clearFocusGroup();
     this.clearWin();
     this.clearCheck();
     disposeTree(this.scene);

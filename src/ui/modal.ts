@@ -20,6 +20,8 @@ export interface ModalOptions {
   aside?: string | HTMLElement;
   closable?: boolean;
   className?: string;
+  /** Skip the default modal-open sound (e.g. when a win/lose jingle plays instead). */
+  silentOpen?: boolean;
   onClose?: () => void;
 }
 
@@ -27,7 +29,7 @@ export interface ModalHandle {
   el: HTMLElement;
   /** The `aside` window, when there is one. */
   aside: HTMLElement | null;
-  close: () => void;
+  close: (silent?: boolean) => void;
 }
 
 let openCount = 0;
@@ -87,8 +89,10 @@ export function openModal(o: ModalOptions): ModalHandle {
       b.className = `btn ${a.kind ?? 'ghost'}`;
       b.textContent = a.label;
       b.addEventListener('click', () => {
-        sound.click();
-        if (a.onClick?.() === false) return;
+        if (a.onClick?.() === false) {
+          sound.click();
+          return;
+        }
         close();
       });
       if (a.autofocus || (!focusTarget && a.kind === 'primary')) focusTarget = b;
@@ -116,10 +120,10 @@ export function openModal(o: ModalOptions): ModalHandle {
   document.body.appendChild(back);
   openCount++;
   requestAnimationFrame(() => back.classList.add('show'));
-  sound.open();
+  if (!o.silentOpen) sound.open();
 
   let closed = false;
-  function close(): void {
+  function close(silent = false): void {
     if (closed) return;
     closed = true;
     openCount = Math.max(0, openCount - 1);
@@ -127,7 +131,7 @@ export function openModal(o: ModalOptions): ModalHandle {
     back.classList.remove('show');
     back.classList.add('closing');
     setTimeout(() => back.remove(), 220);
-    sound.close();
+    if (!silent) sound.close();
     o.onClose?.();
     if (prevFocus && document.contains(prevFocus)) prevFocus.focus({ preventScroll: true });
   }

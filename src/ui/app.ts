@@ -1,4 +1,4 @@
-import { Scene3D, type ViewPreset } from './scene3d';
+import { Scene3D, type CameraBasis, type LayerPick, type ViewPreset } from './scene3d';
 import { Schematic, type SchematicState } from './schematic';
 import { Controls, type ClockFace, type ControlEvent, type Outcome } from './controls';
 import {
@@ -9,14 +9,15 @@ import {
 } from '../core/game';
 import { parseSave, type LogEntry, type MatchInfo, type SaveData, type SavedPhase, type Snapshot } from '../core/save';
 import type { Line } from '../core/lines';
-import type { CubeMove, GameState, Mark, Player, Step1Action } from '../core/types';
+import type { Axis, CubeMove, GameState, Mark, Player, Step1Action } from '../core/types';
 import { LEVEL_PARAMS, type CpuLevel } from '../core/ai';
-import { describeMove, describeStep1 } from '../core/notation';
+import { describeMove, describeStep1, cellName } from '../core/notation';
 import {
   CLOCK_PRESETS, fmtClock, mainAfterTurn, newClock, presetLabel, turnTime,
   type ClockInfo, type ClockPreset,
 } from '../core/clock';
 import { sound } from './sound';
+import { describeCubeMove, renderCubePad } from './cubePad';
 import {
   loadSettings, saveSettings, SPEED_MULT, TURN_LIMITS,
   type Settings, type AnimSpeed, type FirstPlayer, type CpuOrder,
@@ -30,7 +31,7 @@ import { adSlot, adsOn, fillAds } from './ads';
 import { APP_VERSION, PLAYER_COLORS, other } from './theme';
 import { CpuClient } from './cpu';
 import {
-  NORMAL_LEVELS, HIDDEN_LEVEL, levelLabel, loadProgress, recordResult, type GameResult,
+  NORMAL_LEVELS, HIDDEN_LEVEL, levelLabel, loadProgress, recordResult, resetRecords, type GameResult,
 } from './cpuProfile';
 import {
   formatRoomCode, isRoomCode, MATE_REVIEW_MS, normalizeRoomCode, ONLINE_CLOCK, rankingPeriod, RECONNECT_MS, timeUntil,
@@ -71,7 +72,10 @@ interface GameUI {
   /** Top bar: each player's hand and clock left and right, the turn status in between. */
   hud: HTMLElement;
   banner: HTMLElement;
+  startSplash: HTMLElement;
   toasts: HTMLElement;
+  step1Bar: HTMLElement;
+  step1Help: HTMLElement;
   live: HTMLElement;
   topRO: ResizeObserver;
 }
@@ -93,6 +97,22 @@ let hoverMove: CubeMove | null = null;
 let selectedMove: CubeMove | null = null;
 let peekLast = false;
 let resultModal: ModalHandle | null = null;
+let mobTab: 'ctl' | 'sch' = 'ctl';
+let lastMobKey = '';
+let pcMapExpanded = false;
+let lastPcPhaseKey = '';
+/** Step ① / ② floating help windows dismissed for the remainder of the current match only. */
+let step1HelpHiddenMatch = false;
+let step2HelpHiddenMatch = false;
+/** Small popover menu over the × button of the active help window. */
+let stepHelpMenuOpen = false;
+let lastHelpRenderKey = '';
+let helpOutsideCleanup: (() => void) | null = null;
+let hoverLayer: LayerPick | null = null;
+let padMode: 'rotate' | 'slide' = 'rotate';
+let padOpenAxis: Axis | null = null;
+let padSelectedSlice: LayerPick | null = null;
+let padCamUpdater: ((basis: CameraBasis) => void) | null = null;
 
 // ── Opponent: a second person on this device, the CPU, or someone online ───────
 let match: GameMatch = { mode: 'local', undos: 0 };
@@ -282,7 +302,9 @@ function tcTick(): void {
   const sec = Math.ceil(tt.ms / 1000);
   if (sec !== tcAnnounced) {
     tcAnnounced = sec;
-    if (sec <= 5) sound.tick(true);
+    if (sec === 5) sound.warn5();
+    else if (sec <= 4 && sec >= 1) sound.tick(true, sec % 2 === 1);
+    else if (sec === 10 && sec * 1000 < c.byoyomiMs) sound.tick10();
     else if (sec % 10 === 0 && sec * 1000 < c.byoyomiMs) sound.tick(false);
   }
 }
@@ -309,6 +331,7 @@ function applySettings(): void {
     ui.scene.setExplode(settings.explode);
     syncTopButtons();
     updatePreview();
+    renderStep1Help();
   }
 }
 
@@ -360,23 +383,17 @@ function mountTitleUI(settled: boolean): void {
   const cur = LANGS.find(l => l.id === getLang()) ?? LANGS[0];
   host.insertAdjacentHTML('beforeend', `
     <div class="title-lang" data-title-ui>
-      <span class="lang-cap" aria-hidden="true">Language</span>
       <button type="button" class="corner-toggle lang-toggle" aria-haspopup="menu" aria-expanded="false" aria-controls="lang-menu" aria-label="Language / 言語" title="Language / 言語">${icon('globe')}<span>${cur.name}</span></button>
       <div class="corner-menu lang-menu" id="lang-menu" role="menu" aria-label="Language / 言語" hidden>
         ${LANGS.map(l => `<button type="button" role="menuitemradio" aria-checked="${l.id === cur.id}" data-lang="${l.id}" lang="${l.id}"><span>${l.name}</span>${l.id === cur.id ? icon('check') : ''}</button>`).join('')}
       </div>
     </div>
     <div class="title-corner" data-title-ui>
-      <button type="button" class="corner-toggle" aria-haspopup="menu" aria-expanded="false" aria-controls="corner-menu" aria-label="${T.menu}" title="${T.menu}">${icon('menu')}</button>
-      <div class="corner-menu" id="corner-menu" role="menu" aria-label="${T.menu}" hidden>
-        <button type="button" role="menuitem" data-act="settings">${icon('sliders')}<span>${T.settings}</span>${tag(T.settingsTag)}</button>
-        <div class="corner-sep" role="separator"></div>
-        <button type="button" role="menuitem" data-act="exit" class="exit">${icon('power')}<span>${T.exit}</span>${tag(T.exitTag)}</button>
-      </div>
+      <button type="button" class="corner-toggle settings-toggle" data-act="settings" aria-label="${T.settings}" title="${T.settings}">${icon('settings')}<span>${T.settings}</span></button>
     </div>
     <div class="title-ui" data-title-ui>
       <div class="logo-wrap">
-        <h1 class="logo" aria-label="CUBE 6"><span class="logo-word">CUBE</span><span class="logo-six">6</span></h1>
+        <h1 class="logo" aria-label="CUBE 6"><span class="logo-word">CUBE</span><span class="logo-six" aria-hidden="true">6</span></h1>
         <p class="subtitle">${T.subtitle}</p>
       </div>
       <nav class="menu" aria-label="${T.modesAria}"></nav>
@@ -386,12 +403,11 @@ function mountTitleUI(settled: boolean): void {
   renderTitleMenu(settled);
   if (ads) fillAds(host);
 
+  const settingsBtn = host.querySelector<HTMLButtonElement>('.title-corner [data-act="settings"]');
+  const onSettings = (): void => { showSettings(); };
+  settingsBtn?.addEventListener('click', onSettings);
   const cleanups = [
-    setupDropdown(host.querySelector('.title-corner') as HTMLElement, b => {
-      const act = b.dataset['act'];
-      if (act === 'settings') showSettings();
-      else if (act === 'exit') confirmExit();
-    }),
+    () => settingsBtn?.removeEventListener('click', onSettings),
     setupDropdown(host.querySelector('.title-lang') as HTMLElement, b => {
       const l = b.dataset['lang'];
       if (isLang(l) && l !== getLang()) changeLang(l);
@@ -418,11 +434,12 @@ function mountTitleUI(settled: boolean): void {
 function renderTitleMenu(quick: boolean): void {
   const nav = root.querySelector<HTMLElement>('.title .menu');
   if (!nav) return;
-  const T = t().title, O = t().online;
+  const T = t().title;
   const btn = (act: string, ico: IconName, label: string, tagText: string, cls = ''): string =>
-    `<button type="button" class="menu-btn${cls ? ` ${cls}` : ''}" data-act="${act}"><span>${icon(ico)}${label}</span>${tag(tagText)}</button>`;
-  const head = (label: string, tagText: string): string => `<div class="menu-head"><span>${label}</span>${tag(tagText)}</div>`;
-  // online play and the rankings are "coming soon" until the server exists
+    `<button type="button" class="menu-btn${cls ? ` ${cls}` : ''}" data-act="${act}">`
+    + `<span class="menu-main">${icon(ico)}<b>${label}</b></span>`
+    + `<span class="menu-tail">${tag(tagText)}</span></button>`;
+  const head = (label: string): string => `<div class="menu-head"><span>${label}</span></div>`;
   const live = online.available();
   let html: string;
   if (titleView === 'main') {
@@ -431,23 +448,23 @@ function renderTitleMenu(quick: boolean): void {
       : save.match.mode === 'cpu'
         ? T.resumeCpu(levelLabel(save.match.level), save.gameState.ply + 1)
         : T.resumeTwo(PLAYER_COLORS[save.gameState.current].symbol, save.gameState.ply + 1);
-    html = btn('local', 'device', T.local, T.localTag, 'primary')
-      + btn('online', 'globe', T.online, T.onlineTag)
-      + (save ? `<button type="button" class="menu-btn resume" data-act="resume"><span>${icon('resume')}${T.resume}</span><small>${resumeInfo}</small></button>` : '')
-      + btn('records', 'trophy', T.records, T.recordsTag)
-      + btn('rules', 'help', T.rules, T.rulesTag);
+    html = (save ? btn('resume', 'resume', T.resume, resumeInfo, 'resume') : '')
+      + btn('local', 'device', T.local, '', 'primary')
+      + btn('online', 'globe', T.online, '')
+      + btn('records', 'trophy', T.records, '')
+      + btn('rules', 'help', T.rules, '');
   } else {
     if (titleView === 'local') {
-      html = head(T.local, T.localTag) + btn('cpu', 'cpu', T.cpu, T.cpuTag, 'primary') + btn('two', 'users', T.two, T.twoTag);
+      html = head(T.local) + btn('cpu', 'cpu', T.cpu, '', 'primary') + btn('two', 'users', T.two, '');
     } else if (titleView === 'online') {
-      html = head(T.online, T.onlineTag)
-        + btn('random', 'shuffle', T.random, live ? O.randomTag : T.soonTag, live ? 'primary' : 'soon')
-        + btn('code', 'key', T.code, live ? O.codeTag : T.soonTag, live ? '' : 'soon');
+      html = head(T.online)
+        + btn('random', 'shuffle', T.random, live ? '' : T.soonTag, live ? 'primary' : 'soon')
+        + btn('code', 'key', T.code, live ? '' : T.soonTag, live ? '' : 'soon');
     } else {
-      html = head(T.records, T.recordsTag)
-        + btn('daily', 'trophy', T.daily, live ? T.dailyTag : T.soonTag, live ? 'primary' : 'soon')
-        + btn('weekly', 'trophy', T.weekly, live ? T.weeklyTag : T.soonTag, live ? '' : 'soon')
-        + btn('cpuRecords', 'chart', T.cpuRecords, T.cpuRecordsTag);
+      html = head(T.records)
+        + btn('daily', 'trophy', T.daily, live ? '' : T.soonTag, live ? 'primary' : 'soon')
+        + btn('weekly', 'trophy', T.weekly, live ? '' : T.soonTag, live ? '' : 'soon')
+        + btn('cpuRecords', 'chart', T.cpuRecords, '');
     }
     html += `<button type="button" class="menu-back" data-act="back">${icon('back')}<span>${T.back}</span></button>`;
   }
@@ -457,8 +474,9 @@ function renderTitleMenu(quick: boolean): void {
   nav.querySelectorAll<HTMLButtonElement>('button').forEach(b => {
     b.addEventListener('pointerenter', () => sound.hover());
     b.addEventListener('click', () => {
-      sound.click();
       const act = b.dataset['act'];
+      const opensModal = act === 'cpu' || act === 'random' || act === 'code' || act === 'daily' || act === 'weekly' || act === 'cpuRecords' || act === 'rules';
+      if (!opensModal) sound.click();
       if (act === 'local' || act === 'online' || act === 'records') openTitleView(act);
       else if (act === 'back') openTitleView('main');
       else if (act === 'cpu') openCpuSetup();
@@ -542,34 +560,76 @@ function showOnline(name: string): void {
   openModal({
     title: name, subtitle: t().title.onlineTag,
     content: t().online.soon,
-    actions: [{ label: t().common.close, kind: 'primary' }],
   });
 }
 
 /** 戦績: wins / losses / draws against each CPU level (kept in this browser). */
-function showRecords(): void {
+function showRecords(note?: string): void {
   const R = t().records;
   const prog = loadProgress();
-  const levels: CpuLevel[] = prog.unlocked ? [...NORMAL_LEVELS, HIDDEN_LEVEL] : [...NORMAL_LEVELS];
+  const levels: CpuLevel[] = [...NORMAL_LEVELS, HIDDEN_LEVEL];
   const rate = (w: number, n: number): string => (n ? `${Math.round((w / n) * 100)}%` : '—');
   let tw = 0, tl = 0, td = 0;
   const rows = levels.map(l => {
+    const locked = l === HIDDEN_LEVEL && !prog.unlocked;
+    const bars = Array.from({ length: 6 }, (_, i) => `<i class="${i < l ? 'on' : ''}"></i>`).join('');
+    if (locked) {
+      return `<tr class="secret locked">
+        <th scope="row"><span class="rec-lv"><span class="lv-num">${icon('lock')}Lv.${l}</span><span class="lv-meter" aria-hidden="true">${bars}</span></span></th>
+        <td colspan="4" class="rec-locked">${R.locked}</td></tr>`;
+    }
     const r = prog.records[l];
     tw += r.w; tl += r.l; td += r.d;
-    const bars = Array.from({ length: 6 }, (_, i) => `<i class="${i < l ? 'on' : ''}"></i>`).join('');
     return `<tr class="${l === HIDDEN_LEVEL ? 'secret' : ''}">
       <th scope="row"><span class="rec-lv"><span class="lv-num">Lv.${l}</span><span class="lv-meter" aria-hidden="true">${bars}</span></span></th>
       <td>${r.w}</td><td>${r.l}</td><td>${r.d}</td><td class="rate">${rate(r.w, r.w + r.l + r.d)}</td></tr>`;
   }).join('');
-  openModal({
+  const hasAny = tw + tl + td > 0;
+  const m = openModal({
     title: R.title, subtitle: R.tag, className: 'records-modal',
     content: `<table class="records">
         <thead><tr><th scope="col">CPU</th><th scope="col">${R.win}</th><th scope="col">${R.loss}</th><th scope="col">${R.draw}</th><th scope="col">${R.rate}</th></tr></thead>
         <tbody>${rows}</tbody>
         <tfoot><tr><th scope="row">${R.total}</th><td>${tw}</td><td>${tl}</td><td>${td}</td><td class="rate">${rate(tw, tw + tl + td)}</td></tr></tfoot>
       </table>
-      <p class="records-note">${R.note}</p>`,
-    actions: [{ label: t().common.close, kind: 'primary' }],
+      <div class="records-foot">
+        <p class="records-note">${R.note}</p>
+        <button type="button" class="btn sm danger" data-act="reset-records"${hasAny ? '' : ' disabled'}>${R.reset}</button>
+      </div>
+      ${note ? `<p class="set-note records-status" role="status">${icon('check')}${note}</p>` : ''}`,
+  });
+  m.el.querySelector('[data-act="reset-records"]')?.addEventListener('click', () => {
+    m.close(true);
+    setTimeout(confirmResetRecordsStep1, 0);
+  });
+}
+
+function confirmResetRecordsStep1(): void {
+  const R = t().records;
+  openModal({
+    title: R.resetTitle,
+    content: `<p>${R.resetAsk1}</p>`,
+    actions: [
+      { label: t().common.cancel, kind: 'ghost', autofocus: true, onClick: () => { setTimeout(() => showRecords(), 0); } },
+      { label: R.resetNext, kind: 'danger', onClick: () => { setTimeout(confirmResetRecordsStep2, 0); } },
+    ],
+  });
+}
+
+function confirmResetRecordsStep2(): void {
+  const R = t().records;
+  openModal({
+    title: R.resetTitle,
+    content: `<p>${R.resetAsk2}</p>`,
+    actions: [
+      { label: t().common.cancel, kind: 'ghost', autofocus: true, onClick: () => { setTimeout(() => showRecords(), 0); } },
+      {
+        label: R.resetConfirm, kind: 'danger', onClick: () => {
+          resetRecords();
+          setTimeout(() => showRecords(R.resetDone), 0);
+        },
+      },
+    ],
   });
 }
 
@@ -642,8 +702,8 @@ function openWelcome(next: () => void): void {
           registering = true;
           setActionsBusy(m, true, O.registering);
           online.register().then(
-            () => { m.close(); next(); },
-            e => { m.close(); showNetError(e, () => openWelcome(next)); },
+            () => { m.close(true); next(); },
+            e => { m.close(true); showNetError(e, () => openWelcome(next)); },
           );
           return false;
         },
@@ -669,11 +729,15 @@ function showNetError(e: unknown, retry?: () => void): void {
   }
   if (err.code === 'paused') {
     const at = err.resumeAt ? new Date(err.resumeAt).toLocaleTimeString(getLang(), { hour: 'numeric', minute: '2-digit' }) : '';
-    openModal({ title: O.pausedTitle, content: `<p>${O.paused(at)}</p>`, actions: [{ label: t().common.close, kind: 'primary' }] });
+    openModal({ title: O.pausedTitle, content: `<p>${O.paused(at)}</p>` });
     return;
   }
-  const actions: ModalAction[] = [{ label: t().title.back, kind: 'ghost' }];
-  if (retry) actions.push({ label: O.retry, kind: 'primary', onClick: () => { setTimeout(retry, 0); } });
+  const actions: ModalAction[] | undefined = retry
+    ? [
+      { label: t().title.back, kind: 'ghost' },
+      { label: O.retry, kind: 'primary', onClick: () => { setTimeout(retry, 0); } },
+    ]
+    : undefined;
   openModal({ title: O.offlineTitle, content: `<p>${O.offline}</p>`, actions });
 }
 
@@ -698,8 +762,8 @@ function openMatching(): void {
     onClose: () => { window.clearInterval(tick); ctrl.abort(); },
   });
   online.findRandom(ctrl.signal).then(
-    found => { m.close(); announceMatch(found); },
-    e => { if (isAbort(e)) return; m.close(); showNetError(e, openMatching); },
+    found => { m.close(true); announceMatch(found); },
+    e => { if (isAbort(e)) return; m.close(true); showNetError(e, openMatching); },
   );
 }
 
@@ -714,13 +778,11 @@ function openCodeMenu(): void {
     <p class="net-note">${icon('trophy')}${O.codeNote}</p>`;
   const m = openModal({
     title: O.codeTitle, subtitle: O.codeTag, content: body, className: 'net-modal',
-    actions: [{ label: t().title.back, kind: 'ghost' }],
   });
   body.querySelectorAll<HTMLButtonElement>('.code-choice').forEach(b => {
     b.addEventListener('pointerenter', () => sound.hover());
     b.addEventListener('click', () => {
-      sound.click();
-      m.close();
+      m.close(true);
       if (b.dataset['act'] === 'create') openCodeCreate();
       else openCodeJoin();
     });
@@ -766,11 +828,11 @@ function openCodeCreate(): void {
     })
     .then(
       found => {
-        m.close();
+        m.close(true);
         if (found) { announceMatch(found); return; }
-        openModal({ title: O.codeCreate, content: `<p>${O.codeExpired}</p>`, actions: [{ label: t().common.close, kind: 'primary' }] });
+        openModal({ title: O.codeCreate, content: `<p>${O.codeExpired}</p>` });
       },
-      e => { if (isAbort(e)) return; m.close(); showNetError(e, openCodeCreate); },
+      e => { if (isAbort(e)) return; m.close(true); showNetError(e, openCodeCreate); },
     );
 }
 
@@ -814,7 +876,7 @@ function openCodeJoin(): void {
     ctrl = new AbortController();
     online.joinRoom(code, ctrl.signal).then(
       found => {
-        if (found !== 'nocode' && found !== 'limit') { m.close(); announceMatch(found); return; }
+        if (found !== 'nocode' && found !== 'limit') { m.close(true); announceMatch(found); return; }
         joining = false;
         input.disabled = false;
         setActionsBusy(m, false);
@@ -860,6 +922,7 @@ function announceMatch(found: MatchFound, existing?: GameLink): void {
       : `<span>${icon('key')}${formatRoomCode(found.code ?? '')}</span>`}</div>
     <p class="net-countdown" data-count>${O.startsIn(n)}</p>`;
   const m = openModal({ title: O.foundTitle, subtitle: O.foundTag, content: body, className: 'net-modal found-modal', closable: false });
+  sound.tick(false);
   const countEl = body.querySelector<HTMLElement>('[data-count]');
   const timer = window.setInterval(() => {
     n--;
@@ -869,7 +932,7 @@ function announceMatch(found: MatchFound, existing?: GameLink): void {
       return;
     }
     window.clearInterval(timer);
-    m.close();
+    m.close(true);
     if (failed) { showNetError(new NetError(failed)); return; }
     startGame({ mode: 'online', found, clock: newClock(ONLINE_CLOCK), undos: 0, link });
   }, 1000);
@@ -879,7 +942,7 @@ function announceMatch(found: MatchFound, existing?: GameLink): void {
 function openRanking(kind: RankingKind): void {
   const R = t().ranking;
   if (!online.available()) {
-    openModal({ title: R.title, subtitle: R.tag, content: t().online.rankingSoon, actions: [{ label: t().common.close, kind: 'primary' }] });
+    openModal({ title: R.title, subtitle: R.tag, content: t().online.rankingSoon });
     return;
   }
   let cur = kind;
@@ -945,7 +1008,6 @@ function openRanking(kind: RankingKind): void {
   });
   openModal({
     title: R.title, subtitle: R.tag, content: body, className: 'ranking-modal',
-    actions: [{ label: t().common.close, kind: 'primary' }],
     onClose: () => { window.clearInterval(tick); seq++; },
   });
   load();
@@ -1053,9 +1115,11 @@ function endOnline(loser: Player | null, reason: 'resign' | 'disconnect' | 'time
 /** A connection dropped (or came back). The clocks keep running; 60 s without it loses the game. */
 function setDrop(who: 'opp' | 'self', on: boolean, ms = RECONNECT_MS): void {
   if (!ui || match.mode !== 'online') return;
+  const prev = who === 'opp' ? oppDropUntil : selfDropUntil;
   const until = on && gs.status === 'playing' ? performance.now() + ms : 0;
   if (who === 'opp') oppDropUntil = until;
   else selfDropUntil = until;
+  if (on && !prev && until) sound.byoyomi();
   renderNetState();
 }
 
@@ -1186,6 +1250,7 @@ function attachLink(link: GameLink): void {
     back: who => { if (who !== mySide()) setDrop('opp', false); },
     rematchAsked: () => {
       oppWantsRematch = true;
+      sound.select();
       if (rematchWait) return;
       // said in the result window when it is open (a toast would sit behind it)
       if (resultModal) updateResultNote();
@@ -1297,7 +1362,7 @@ async function showRemoteTurn(tm: Turn): Promise<void> {
 /** After 詰み the game goes on with the mated player to move (誤審の訂正). */
 function resumeAfterMate(): void {
   if (!ui) return;
-  resultModal?.close();
+  resultModal?.close(true);
   resultModal = null;
   reviewing = false;
   reviewUntil = 0;
@@ -1431,7 +1496,7 @@ function rebuildFrom(s: GameSnapshot): void {
     delete state.winReason;
   }
   cancelCpu();
-  resultModal?.close();
+  resultModal?.close(true);
   resultModal = null;
   gs = state;
   log = entries;
@@ -1556,34 +1621,6 @@ function devHooks(): void {
   };
 }
 
-function confirmExit(): void {
-  const X = t().exit;
-  openModal({
-    title: X.title, subtitle: X.tag,
-    content: `<p>${X.ask}</p>`,
-    actions: [
-      { label: t().common.cancel, kind: 'ghost', autofocus: true },
-      { label: X.quit, kind: 'danger', onClick: () => { setTimeout(exitGame, 0); } },
-    ],
-  });
-}
-
-/** A page can only close a window it opened itself, so otherwise this leaves an end screen. */
-function exitGame(): void {
-  teardownGame();
-  teardownTitle();
-  try { window.close(); } catch { /* not allowed for this tab */ }
-  const X = t().exit;
-  root.innerHTML = `
-    <div class="exit-screen">
-      <h1 class="logo" aria-label="CUBE 6"><span class="logo-word">CUBE</span><span class="logo-six">6</span></h1>
-      <p>${X.done}</p>
-      <p><small>${X.closeTab}</small></p>
-      <button type="button" class="btn ghost" data-act="back">${icon('home')}${X.back}</button>
-    </div>`;
-  root.querySelector('[data-act="back"]')?.addEventListener('click', () => { sound.click(); renderTitle(); });
-}
-
 /** Attract mode: a real Scene3D playing random placements and cube moves. */
 function startTitleDemo(host: HTMLElement): void {
   let scene: Scene3D;
@@ -1659,13 +1696,19 @@ function requestNewGame(m: MatchInfo): void {
 function openCpuSetup(): void {
   const S = t().cpuSetup;
   const prog = loadProgress();
-  const levels: CpuLevel[] = prog.unlocked ? [...NORMAL_LEVELS, HIDDEN_LEVEL] : [...NORMAL_LEVELS];
-  let level: CpuLevel = levels.includes(settings.cpuLevel) ? settings.cpuLevel : 1;
+  const unlockedLevels: CpuLevel[] = prog.unlocked ? [...NORMAL_LEVELS, HIDDEN_LEVEL] : [...NORMAL_LEVELS];
+  const allLevels: CpuLevel[] = [...NORMAL_LEVELS, HIDDEN_LEVEL];
+  let level: CpuLevel = unlockedLevels.includes(settings.cpuLevel) ? settings.cpuLevel : 1;
   let order: CpuOrder = settings.cpuOrder;
   let clockSel: ClockPreset = settings.cpuClock;
-  // the level and its bar are all a card shows
   const card = (l: CpuLevel): string => {
+    const isLocked = l === HIDDEN_LEVEL && !prog.unlocked;
     const bars = Array.from({ length: 6 }, (_, i) => `<i class="${i < l ? 'on' : ''}"></i>`).join('');
+    if (isLocked) {
+      return `<button type="button" class="lv-card secret locked" data-lv="${l}" disabled aria-disabled="true" title="${S.hiddenHint}">
+        <span class="lv-num">${icon('lock')}Lv.${l}</span><span class="lv-meter" aria-hidden="true">${bars}</span>
+      </button>`;
+    }
     return `<button type="button" role="radio" class="lv-card${l === HIDDEN_LEVEL ? ' secret' : ''}" data-lv="${l}" aria-checked="${l === level}">
       <span class="lv-num">Lv.${l}</span><span class="lv-meter" aria-hidden="true">${bars}</span>
     </button>`;
@@ -1675,7 +1718,8 @@ function openCpuSetup(): void {
   body.innerHTML = `
     <section>
       <h3>${S.strength}</h3>
-      <div class="lv-grid" role="radiogroup" aria-label="${S.strengthAria}">${levels.map(card).join('')}</div>
+      <div class="lv-grid" role="radiogroup" aria-label="${S.strengthAria}">${allLevels.map(card).join('')}</div>
+      ${prog.unlocked ? '' : `<p class="setup-note setup-hidden">${icon('lock')}${S.hiddenHint}</p>`}
     </section>
     <section>
       <h3>${S.order}</h3>
@@ -1701,11 +1745,11 @@ function openCpuSetup(): void {
       : S.clockNote(CLOCK_PRESETS[clockSel].mainMs / 60000, CLOCK_PRESETS[clockSel].byoyomiMs / 1000);
   };
   syncClockNote();
-  body.querySelectorAll<HTMLButtonElement>('.lv-card').forEach(b => {
+  body.querySelectorAll<HTMLButtonElement>('.lv-card:not(:disabled)').forEach(b => {
     b.addEventListener('pointerenter', () => sound.hover());
     b.addEventListener('click', () => {
       level = Number(b.dataset['lv']) as CpuLevel;
-      body.querySelectorAll('.lv-card').forEach(x => x.setAttribute('aria-checked', String(x === b)));
+      body.querySelectorAll('.lv-card:not(:disabled)').forEach(x => x.setAttribute('aria-checked', String(x === b)));
       sound.select();
     });
   });
@@ -1775,18 +1819,53 @@ function startGame(m: GameMatch = match): void {
   rematchWait = null;
   oppLeft = false;
   oppWantsRematch = false;
+  step1HelpHiddenMatch = false;
+  step2HelpHiddenMatch = false;
+  stepHelpMenuOpen = false;
+  lastHelpRenderKey = '';
   if (match.mode !== 'online') clearSave();
-  if (!renderGame()) return;
-  clockOn();
-  tcStart();
+  if (!renderGame(match.mode !== 'online')) return;
+  const u = ui;
   if (match.mode === 'online') {
+    clockOn();
+    tcStart();
     attachLink(match.link);
     // the room's word from the countdown: its clocks (and anything already played)
     if (earlyState) queueNet({ k: 'state', state: earlyState, at: performance.now() });
     earlyState = null;
+    if (u) void playStartIntro(u, false);
+    setTimeout(() => { if (ui === u) announceTurn(); }, 1850);
+    return;
   }
-  sound.start();
-  setTimeout(() => announceTurn(), 300);
+  if (u) void playStartIntro(u, true);
+}
+
+/** Frameless large emerald GAME START centered over a translucent blurred backdrop. */
+async function playStartIntro(u: GameUI, holdTurn: boolean): Promise<void> {
+  const el = u.startSplash;
+  el.innerHTML = `
+    <div class="start-inner">
+      <span class="start-go">GAME START</span>
+      <span class="start-line" aria-hidden="true"></span>
+    </div>`;
+  el.classList.remove('show', 'out');
+  void el.offsetWidth;
+  el.classList.add('show');
+  setTimeout(() => { if (ui === u) sound.start(); }, 70);
+  await pause(1420);
+  if (ui !== u) return;
+  el.classList.add('out');
+  await pause(460);
+  if (ui !== u) return;
+  el.classList.remove('show', 'out');
+  el.innerHTML = '';
+  if (holdTurn) {
+    clockOn();
+    setBusy(false);
+    refresh();
+    announceTurn();
+    tcStart();
+  }
 }
 
 function resumeGame(): void {
@@ -1805,16 +1884,20 @@ function resumeGame(): void {
   justUnlocked = false;
   reviewing = false;
   clockRunning = false;
+  step1HelpHiddenMatch = false;
+  step2HelpHiddenMatch = false;
+  stepHelpMenuOpen = false;
+  lastHelpRenderKey = '';
   if (!renderGame()) return;
   clockOn();
   tcStart();
   setTimeout(() => announceTurn(), 250);
 }
 
-function renderGame(): boolean {
+function renderGame(holdForIntro = false): boolean {
   teardownTitle();
   teardownGame();
-  busy = false;
+  busy = holdForIntro;
   hoverMove = null;
   selectedMove = null;
   peekLast = false;
@@ -1832,7 +1915,7 @@ function renderGame(): boolean {
   // the ad banner above the top bar shows on PCs only (style.css, "Ads")
   const ads = adsOn();
   root.innerHTML = `
-    <div class="game${ads ? ' has-ad' : ''}" data-turn="${gs.current}">
+    <div class="game${ads ? ' has-ad' : ''}" data-turn="${gs.current}" data-pc-phase="step1" data-pc-map-exp="false">
       ${adSlot('game')}
       <header class="topbar">
         <button type="button" class="brand" data-act="home" title="${G.toTitleTip}">CUBE<b>6</b></button>
@@ -1844,7 +1927,7 @@ function renderGame(): boolean {
         <div class="top-actions">
           <button type="button" class="icon-btn" data-act="symbols" title="${G.symbolsTip}">${icon('symbols')}</button>
           <button type="button" class="icon-btn" data-act="sound" title="${G.soundTip}"></button>
-          <button type="button" class="icon-btn" data-act="settings" title="${G.settingsTip}">${icon('sliders')}</button>
+          <button type="button" class="icon-btn" data-act="settings" title="${G.settingsTip}">${icon('settings')}</button>
           <button type="button" class="icon-btn" data-act="help" title="${G.rulesTip}">${icon('help')}</button>
           ${net
             ? `<button type="button" class="icon-btn resign" data-act="pause" title="${t().online.resign}" aria-label="${t().online.resign}">${icon('flag')}</button>`
@@ -1852,10 +1935,15 @@ function renderGame(): boolean {
         </div>
       </header>
       <aside class="side schematic-panel" id="schematic" aria-label="${G.mapAria}"></aside>
+      <button type="button" class="pc-mini-slot" data-pc-mini-slot aria-label="${t().schematic.shrink}">
+        ${icon('close')}<span>${t().schematic.expandedHint}</span>
+      </button>
       <main class="stage" id="stage">
         ${net ? '<div class="net-banner" id="net-banner" role="status" hidden></div>' : ''}
         <div class="toast-host" id="toasts" aria-live="polite"></div>
+        <div class="start-splash" id="start-splash" aria-hidden="true"></div>
         <div class="turn-banner" id="banner" aria-hidden="true"></div>
+        <div class="stage-step1-bar" id="stage-step1-bar" hidden></div>
         <div class="stage-tools" role="toolbar" aria-label="${G.viewAria}">
           <div class="seg-tools">
             <button type="button" class="tool-btn" data-view="iso" title="${G.viewIsoTip}">${G.viewIso}</button>
@@ -1871,7 +1959,12 @@ function renderGame(): boolean {
         </div>
         <div class="stage-help">${G.stageHelp}</div>
       </main>
+      <div class="mob-tabs" role="tablist" aria-label="${G.mobTabAria}">
+        <button type="button" role="tab" data-mob-tab="ctl" aria-selected="true">${G.mobTabOps}</button>
+        <button type="button" role="tab" data-mob-tab="sch" aria-selected="false">${G.mobTabMap}<span class="mob-tab-badge" hidden>${t().schematic.after}</span></button>
+      </div>
       <aside class="side controls-panel" id="controls" aria-label="${G.controlsAria}"></aside>
+      <div class="step1-help-layer" id="step1-help" hidden></div>
       ${net ? '<div class="net-cover" id="net-cover" hidden></div>' : ''}
       <div class="sr-only" id="live" aria-live="polite"></div>
     </div>`;
@@ -1898,12 +1991,25 @@ function renderGame(): boolean {
     el, scene, schematic, controls, topRO,
     hud: el.querySelector('#hud') as HTMLElement,
     banner: el.querySelector('#banner') as HTMLElement,
+    startSplash: el.querySelector('#start-splash') as HTMLElement,
     toasts: el.querySelector('#toasts') as HTMLElement,
+    step1Bar: el.querySelector('#stage-step1-bar') as HTMLElement,
+    step1Help: el.querySelector('#step1-help') as HTMLElement,
     live: el.querySelector('#live') as HTMLElement,
   };
 
+  hoverLayer = null;
+  padSelectedSlice = null;
+  padOpenAxis = null;
+  padCamUpdater = null;
   scene.onCellClick = (i, raw) => onCellClick(i, raw);
   scene.onCellHover = i => onCellHover(i);
+  scene.onCameraFrame = () => {
+    if (!ui) return;
+    if (padCamUpdater && canDirectOperate()) {
+      padCamUpdater(ui.scene.getCameraBasis());
+    }
+  };
   scene.pickFilter = i => isPickable(i);
   schematic.onCellClick = i => {
     sound.unlock();
@@ -1918,21 +2024,65 @@ function renderGame(): boolean {
       const act = b.dataset['act'];
       if (act === 'symbols') toggleSymbols();
       else if (act === 'sound') toggleSound();
-      else if (act === 'settings') { sound.click(); showSettings(); }
-      else if (act === 'help') { sound.click(); showRules(); }
-      else if (act === 'pause' || act === 'home') { sound.click(); confirmQuit(); }
+      else if (act === 'settings') showSettings();
+      else if (act === 'help') showRules();
+      else if (act === 'pause' || act === 'home') confirmQuit();
     });
   });
   el.querySelectorAll<HTMLButtonElement>('.stage-tools .tool-btn').forEach(b => {
     b.addEventListener('click', () => {
+      const act = b.dataset['act'];
+      if (act === 'explode') { toggleExplode(); return; }
       sound.click();
       const view = b.dataset['view'] as ViewPreset | undefined;
       if (view) scene.setView(view);
-      const act = b.dataset['act'];
-      if (act === 'explode') toggleExplode();
-      else if (act === 'zoom-in') scene.zoomBy(0.85);
+      if (act === 'zoom-in') scene.zoomBy(0.85);
       else if (act === 'zoom-out') scene.zoomBy(1 / 0.85);
     });
+  });
+  mobTab = 'ctl';
+  lastMobKey = '';
+  pcMapExpanded = false;
+  lastPcPhaseKey = '';
+  el.querySelectorAll<HTMLButtonElement>('.mob-tabs [data-mob-tab]').forEach(b => {
+    b.addEventListener('click', () => {
+      const nextTab = b.dataset['mobTab'] as 'ctl' | 'sch';
+      if (mobTab === nextTab) return;
+      sound.click();
+      mobTab = nextTab;
+      syncMobileTabs();
+    });
+  });
+  const setPcMapExpanded = (exp: boolean): void => {
+    pcMapExpanded = exp;
+    el.dataset['pcMapExp'] = String(pcMapExpanded);
+    const zBtn = el.querySelector<HTMLButtonElement>('[data-sch-zoom]');
+    if (zBtn) zBtn.setAttribute('aria-expanded', String(pcMapExpanded));
+  };
+  const schEl = el.querySelector<HTMLElement>('#schematic');
+  const isPcMiniStage = (): boolean =>
+    el.dataset['pcPhase'] === 'step2'
+    && window.matchMedia('(min-width: 761px)').matches;
+  // Clicking anywhere on the mini board map during Step 2 expands it smoothly
+  schEl?.addEventListener('click', e => {
+    if (!isPcMiniStage()) return;
+    if (!pcMapExpanded) {
+      e.stopPropagation();
+      e.preventDefault();
+      sound.click();
+      setPcMapExpanded(true);
+    }
+  }, true);
+  el.querySelector<HTMLButtonElement>('[data-sch-zoom]')?.addEventListener('click', e => {
+    e.stopPropagation();
+    if (!isPcMiniStage()) return;
+    sound.click();
+    setPcMapExpanded(!pcMapExpanded);
+  });
+  el.querySelector<HTMLButtonElement>('[data-pc-mini-slot]')?.addEventListener('click', () => {
+    if (!pcMapExpanded) return;
+    sound.click();
+    setPcMapExpanded(false);
   });
 
   applySettings();
@@ -1952,11 +2102,15 @@ function teardownGame(): void {
   reviewWait = null;
   waitModal?.close();
   waitModal = null;
+  helpOutsideCleanup?.();
+  helpOutsideCleanup = null;
+  stepHelpMenuOpen = false;
+  lastHelpRenderKey = '';
   if (!ui) return;
   clockOff();
   tcPause();
   persist();
-  resultModal?.close();
+  resultModal?.close(true);
   resultModal = null;
   ui.topRO.disconnect();
   ui.scene.dispose();
@@ -1970,7 +2124,7 @@ function syncTopButtons(): void {
   const snd = ui.el.querySelector<HTMLButtonElement>('[data-act="sound"]');
   if (snd) {
     snd.innerHTML = icon(settings.sound ? 'soundOn' : 'soundOff');
-    snd.setAttribute('aria-pressed', String(settings.sound));
+    snd.classList.toggle('is-muted', !settings.sound);
     snd.setAttribute('aria-label', settings.sound ? t().game.soundOn : t().game.soundOff);
   }
   ui.el.querySelector('[data-act="explode"]')?.setAttribute('aria-pressed', String(settings.explode));
@@ -2065,7 +2219,7 @@ function hintsOn(): boolean {
 }
 /** The next stronger CPU level (level 6 once unlocked), if there is one. */
 function nextLevelOf(): CpuLevel | null {
-  if (match.mode !== 'cpu') return null;
+  if (match.mode !== 'cpu' || gs.status !== `win:${match.human}`) return null;
   const levels: CpuLevel[] = loadProgress().unlocked ? [...NORMAL_LEVELS, HIDDEN_LEVEL] : [...NORMAL_LEVELS];
   const i = levels.indexOf(match.level);
   return i >= 0 && i < levels.length - 1 ? levels[i + 1] : null;
@@ -2084,7 +2238,11 @@ function resultText(state: GameState): { title: string; reason: string; color: s
     const title = match.mode === 'cpu' ? (w === match.human ? 'YOU WIN' : 'CPU WIN')
       : match.mode === 'online' ? (w === match.found.me ? 'YOU WIN' : 'YOU LOSE')
       : `${nameOf(w)} WIN`;
-    const reason = state.winReason === 'timeout' ? t().result.timeout : state.winReason === 'selfDestruct' ? t().result.selfDestruct : '';
+    const R = t().result;
+    const reason = state.winReason === 'timeout' ? R.timeout
+      : state.winReason === 'selfDestruct' ? R.selfDestruct
+      : state.winReason === 'mate' ? R.mate
+      : state.winReason === 'notBroken' ? R.notBroken : '';
     return { title, reason, color: PLAYER_COLORS[w].css };
   }
   return { title: 'DRAW', reason: t().result.limit(state.settings.turnLimit), color: '#ffcc4d' };
@@ -2104,14 +2262,20 @@ function refresh(): void {
   scene.setTurn(gs.current);
   scene.setBoard(gs.board);
   scene.setLastMoved(lastMoved);
+  const canDirect = canDirectOperate();
+  if (!canDirect) {
+    hoverLayer = null;
+  }
   scene.setSelected(phase === 'step1-move-from' ? selectedFrom : null);
   scene.setTargets(targetsNow(), gs.current);
-  scene.setLabelsVisible((phase === 'step2' && gs.status === 'playing') || reviewing);
+  scene.setLabelsVisible(false);
   scene.setHover(null, null);
   ui.schematic.setHover(null);
   if (gs.status === 'playing') scene.clearWin();
   scene.setCheck(checkEntries());
   const checked = gs.status === 'playing' && inCheck(gs);
+  padCamUpdater = null;
+  const useCustomPanel = !cpuActing && canDirect;
   controls.render({
     state: gs, phase, selectedFrom, canPlace: canPlaceNow(), step1Label: step1Label(), log,
     resultText: gs.status !== 'playing' ? resultText(gs).title : undefined,
@@ -2126,12 +2290,243 @@ function refresh(): void {
     check: checked
       ? { by: other(gs.current), escapes: hintsOn() ? breakingMoves(gs.board, other(gs.current)).length : null }
       : null,
+    customOpBody: useCustomPanel ? (host => {
+      const res = renderCubePad(host, {
+        gs,
+        scene,
+        selected: selectedMove,
+        busy: locked(),
+        basis: scene.getCameraBasis(),
+        mode: padMode,
+        openAxis: padOpenAxis,
+        selectedSlice: padSelectedSlice,
+        onMode: m => {
+          sound.click();
+          padMode = m;
+          hoverMove = null;
+          hoverLayer = null;
+          refresh();
+        },
+        onOpenAxis: ax => {
+          sound.click();
+          padOpenAxis = ax;
+          padSelectedSlice = selectedMove?.kind === 'rotate' && selectedMove.axis === ax
+            ? { axis: ax, layer: selectedMove.layer }
+            : null;
+          hoverLayer = null;
+          refresh();
+        },
+        onSelectSlice: lp => {
+          sound.click();
+          padSelectedSlice = lp;
+          if (lp) padOpenAxis = lp.axis;
+          refresh();
+        },
+        onHoverMove: m => { hoverMove = m; updatePreview(); },
+        onSelectMove: m => {
+          if (!selectedMove || !movesEqual(selectedMove, m)) sound.preview();
+          selectedMove = m;
+          hoverMove = null;
+          padOpenAxis = m.axis;
+          if (m.kind === 'rotate') {
+            padSelectedSlice = { axis: m.axis, layer: m.layer };
+          }
+          refresh();
+        },
+        onHoverLayer: lp => onLayerHover(lp),
+      });
+      padCamUpdater = res.updateCamera ?? null;
+    }) : undefined,
   });
   controls.setBusy(locked());
+  syncMobileTabs(true);
   updatePreview();
   updateHud();
+  renderStep1Help();
   persist();
   maybeStartCpu();
+}
+
+/** Renders the frontmost Step ① / ② help window (with compact × popover) and stage Step ① pill. */
+function renderStep1Help(force = false): void {
+  if (!ui) return;
+  const host = ui.step1Help;
+  const bar = ui.step1Bar;
+  const inStep1 = gs.status === 'playing' && (phase === 'step1' || phase === 'step1-move-from');
+  const inStep2 = gs.status === 'playing' && phase === 'step2' && !reviewing;
+
+  // Compact bottom-center stage pill (move-from selection / CPU thinking)
+  if (!inStep1 || busy) {
+    bar.hidden = true;
+    bar.innerHTML = '';
+  } else if (oppActing()) {
+    const label = match.mode === 'cpu' ? levelLabel(match.level) : match.mode === 'online' ? match.found.opponent : '';
+    const msg = match.mode === 'online' ? t().online.oppThinking : t().controls.cpuThinking;
+    bar.hidden = false;
+    bar.innerHTML = `<div class="s1-stage-pill cpu" role="status"><span class="cpu-orb sm" aria-hidden="true"></span><b>${msg}</b><span class="think-dots" aria-hidden="true"><i></i><i></i><i></i></span>${label ? `<small>${label}</small>` : ''}</div>`;
+  } else if (phase === 'step1-move-from' && selectedFrom !== null) {
+    const C = t().controls;
+    bar.hidden = false;
+    bar.innerHTML = `<div class="s1-stage-pill pick"><span>${C.selected} <b>${cellName(selectedFrom)}</b></span><button type="button" class="btn sm ghost" data-act="deselect">${C.reselect}<kbd>Esc</kbd></button></div>`;
+    bar.querySelector('[data-act="deselect"]')?.addEventListener('click', () => deselectPiece());
+  } else {
+    bar.hidden = true;
+    bar.innerHTML = '';
+  }
+
+  // Determine active frontmost help step (1 or 2)
+  const step: 1 | 2 | null = oppActing() || busy
+    ? null
+    : inStep1 && settings.showStep1Help && !step1HelpHiddenMatch
+      ? 1
+      : inStep2 && settings.showStep2Help && !step2HelpHiddenMatch
+        ? 2
+        : null;
+
+  if (step === null) {
+    helpOutsideCleanup?.();
+    helpOutsideCleanup = null;
+    stepHelpMenuOpen = false;
+    lastHelpRenderKey = '';
+    host.hidden = true;
+    host.innerHTML = '';
+    return;
+  }
+
+  const checked = inCheck(gs);
+  const escapes = step === 2 && checked && hintsOn() ? breakingMoves(gs.board, other(gs.current)).length : null;
+  const key = `${step}:${phase}:${canPlaceNow() ? 1 : 0}:${selectedFrom === null ? 0 : 1}:${checked ? 1 : 0}:${escapes ?? ''}:${stepHelpMenuOpen ? 1 : 0}:${getLang()}`;
+  if (!force && key === lastHelpRenderKey && !host.hidden) return;
+  lastHelpRenderKey = key;
+
+  helpOutsideCleanup?.();
+  helpOutsideCleanup = null;
+
+  const C = t().controls;
+  host.hidden = false;
+  host.dataset['step'] = String(step);
+
+  const title = step === 1 ? step1Label() : C.cubeTitle;
+  const checkHtml = checked
+    ? step === 1
+      ? `<div class="check-note" role="alert"><b>${C.check}</b>${C.checkStep1(nameOf(other(gs.current)))}</div>`
+      : `<div class="check-note" role="alert"><b>${C.check}</b>${C.checkStep2(nameOf(other(gs.current)))}${escapes !== null ? `<span class="check-n">${C.escapes(escapes)}</span>` : ''}</div>`
+    : '';
+  const leadHtml = step === 1
+    ? canPlaceNow()
+      ? `<p class="lead">${C.leadPlace}</p>`
+      : selectedFrom === null
+        ? `<p class="lead">${C.leadPickPiece}</p>`
+        : `<p class="lead">${C.leadPickTarget}</p>`
+    : `<p class="lead">${C.helpStep2Lead}</p>`;
+
+  const popHtml = stepHelpMenuOpen
+    ? `<div class="s1h-pop" role="menu" aria-label="${C.helpDismissTitle}">
+        <div class="s1h-pop-head">
+          <span>${C.helpDismissTitle}</span>
+          <button type="button" class="s1h-pop-x" data-s1h="temp" aria-label="${C.helpHideTemp}" title="${C.helpHideTemp}">${icon('close')}</button>
+        </div>
+        <button type="button" class="s1h-pop-btn" role="menuitem" data-s1h="temp">
+          <b>${C.helpHideTemp}</b>
+          <small>${C.helpHideTempSub}</small>
+        </button>
+        <button type="button" class="s1h-pop-btn" role="menuitem" data-s1h="forever">
+          <b>${C.helpHideForever}</b>
+          <small>${C.helpHideForeverSub}</small>
+        </button>
+      </div>`
+    : '';
+
+  host.innerHTML = `
+    <section class="step1-help-card step-${step}" role="region" aria-labelledby="s1h-title">
+      <button type="button" class="modal-x s1h-x" data-s1h="close" aria-haspopup="menu" aria-expanded="${stepHelpMenuOpen}" aria-label="${C.helpCloseAria}" title="${C.helpCloseAria}">${icon('close')}</button>
+      ${popHtml}
+      <div class="s1h-head">
+        <span class="step-no">${step}</span>
+        <span class="s1h-title" id="s1h-title">${title}</span>
+        <span class="s1h-badge">${C.helpBadge}</span>
+      </div>
+      ${checkHtml}
+      ${leadHtml}
+    </section>`;
+
+  const hideTemp = (): void => {
+    sound.click();
+    if (step === 1) step1HelpHiddenMatch = true;
+    else step2HelpHiddenMatch = true;
+    stepHelpMenuOpen = false;
+    renderStep1Help(true);
+  };
+
+  host.querySelector<HTMLButtonElement>('[data-s1h="close"]')?.addEventListener('click', e => {
+    e.stopPropagation();
+    if (stepHelpMenuOpen) { hideTemp(); return; }
+    sound.click();
+    stepHelpMenuOpen = true;
+    renderStep1Help(true);
+  });
+
+  if (stepHelpMenuOpen) {
+    host.querySelectorAll<HTMLButtonElement>('[data-s1h="temp"]').forEach(b => {
+      b.addEventListener('click', e => {
+        e.stopPropagation();
+        hideTemp();
+      });
+    });
+    host.querySelector<HTMLButtonElement>('[data-s1h="forever"]')?.addEventListener('click', e => {
+      e.stopPropagation();
+      sound.click();
+      stepHelpMenuOpen = false;
+      setSetting(step === 1 ? 'showStep1Help' : 'showStep2Help', false);
+    });
+    const onOutside = (ev: PointerEvent): void => {
+      const pop = host.querySelector('.s1h-pop');
+      const xBtn = host.querySelector('[data-s1h="close"]');
+      const target = ev.target as Node | null;
+      if (target && (pop?.contains(target) || xBtn?.contains(target))) return;
+      stepHelpMenuOpen = false;
+      renderStep1Help(true);
+    };
+    document.addEventListener('pointerdown', onOutside, true);
+    helpOutsideCleanup = () => document.removeEventListener('pointerdown', onOutside, true);
+  }
+}
+
+function syncMobileTabs(phaseCheck = false): void {
+  if (!ui) return;
+  const isStep2 = (phase === 'step2' && gs.status === 'playing' && !oppActing()) || reviewing;
+  const key = `${gs.ply}:${gs.status}:${phase}:${reviewing ? 1 : 0}`;
+  if (phaseCheck && key !== lastMobKey) {
+    lastMobKey = key;
+    if (isStep2) mobTab = 'ctl';
+    if (window.matchMedia('(max-width: 760px)').matches && window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }
+  ui.el.dataset['mobStep2'] = String(isStep2);
+  ui.el.dataset['mobTab'] = mobTab;
+  ui.el.querySelectorAll<HTMLButtonElement>('.mob-tabs [data-mob-tab]').forEach(b => {
+    b.setAttribute('aria-selected', String(b.dataset['mobTab'] === mobTab));
+  });
+  syncPcLayoutState(phaseCheck);
+}
+
+function syncPcLayoutState(phaseCheck = false): void {
+  if (!ui) return;
+  const isStep2 = phase === 'step2' || reviewing || gs.status !== 'playing';
+  const pcPhase = isStep2 ? 'step2' : 'step1';
+  const key = `${gs.ply}:${gs.status}:${pcPhase}:${reviewing ? 1 : 0}`;
+  if (phaseCheck && key !== lastPcPhaseKey) {
+    lastPcPhaseKey = key;
+    if (pcMapExpanded) {
+      pcMapExpanded = false;
+    }
+  }
+  if (!isStep2) pcMapExpanded = false;
+  ui.el.dataset['pcPhase'] = pcPhase;
+  ui.el.dataset['pcMapExp'] = String(pcMapExpanded);
+  const zBtn = ui.el.querySelector<HTMLButtonElement>('[data-sch-zoom]');
+  if (zBtn) zBtn.setAttribute('aria-expanded', String(pcMapExpanded));
 }
 
 function schematicState(preview: SchematicState['preview'], guide: CubeMove | null): SchematicState {
@@ -2183,7 +2578,35 @@ function updatePreview(): void {
   scene.setCubeMovePreview(move, { lines, ghosts: candidate, muted: !candidate });
   schematic.update(schematicState(candidate && move && after ? { move, after } : null, move));
   controls.setSelected(selectedMove);
-  controls.setPreviewInfo(candidate ? move : null, outcome);
+  controls.setCancelTip(
+    selectedMove ? t().controls.undoMoveTip
+      : padSelectedSlice ? t().controls.undoSliceTip
+      : t().controls.undoTip,
+  );
+  controls.setPreviewInfo(
+    candidate ? move : null,
+    outcome,
+    candidate && move ? describeCubeMove(move) : undefined,
+  );
+  const badge = ui.el.querySelector<HTMLElement>('.mob-tab-badge');
+  if (badge) badge.hidden = !(candidate && move);
+  syncLayerFocus();
+}
+
+function canDirectOperate(): boolean {
+  return ((phase === 'step2' && gs.status === 'playing' && !locked()) || (reviewing && !busy));
+}
+
+function onLayerHover(lp: LayerPick | null): void {
+  if (!ui) return;
+  hoverLayer = canDirectOperate() ? lp : null;
+  ui.scene.setLayerFocus(hoverLayer ?? (padMode === 'rotate' ? padSelectedSlice : null));
+}
+
+function syncLayerFocus(): void {
+  if (!ui) return;
+  const active = canDirectOperate();
+  ui.scene.setLayerFocus(active ? (hoverLayer ?? (padMode === 'rotate' ? padSelectedSlice : null)) : null);
 }
 
 function outcomeOf(res: GameState, mover: Player, checked: boolean): Outcome | null {
@@ -2212,7 +2635,7 @@ function updateHud(): void {
     el.className = `hud-side ${p.toLowerCase()}${playing && !reviewing && gs.current === p ? ' cur' : ''}`;
     el.innerHTML = `<span class="hud-chip">${PLAYER_COLORS[p].glyph}</span>
       <span class="hud-info"><span class="hud-name">${nameOf(p)}${lv}</span>
-        <span class="hud-hand" title="${H.handTip(n)}"><span class="dots">${dots}</span><span class="hud-hand-n">${n > 0 ? H.hand(n) : H.movePhase}</span></span></span>
+        <span class="hud-hand" title="${H.handTip(n)}"><span class="dots">${dots}</span><span class="hud-hand-n">${n > 0 ? H.hand(n) : H.movePhase}</span><span class="hud-hand-s">${H.handShort(n)}</span></span></span>
       ${clock ? `<span class="hud-clock" data-clock="${p}" title="${H.clockTip}">${icon('timer')}<b></b></span>` : ''}`;
   }
   const st = ui.hud.querySelector<HTMLElement>('.hud-status');
@@ -2298,6 +2721,7 @@ function onCellClick(i: number | null, raw: number | null): void {
   if (oppActing()) {
     if (raw !== null && performance.now() - lastBusyToast > 2500) {
       lastBusyToast = performance.now();
+      sound.invalid();
       toast(match.mode === 'online' ? t().toast.oppTurn : t().toast.cpuTurn);
     }
     return;
@@ -2368,6 +2792,7 @@ function setBusy(b: boolean): void {
     ui.scene.setHover(null, null);
     ui.schematic.setHover(null);
   }
+  renderStep1Help();
 }
 
 async function doPlace(i: number): Promise<void> {
@@ -2386,6 +2811,7 @@ async function doPlace(i: number): Promise<void> {
   noteOwnLine(mark);
   phase = 'step2';
   selectedMove = null;
+  padSelectedSlice = null;
   setBusy(false);
   refresh();
 }
@@ -2408,6 +2834,7 @@ async function doMove(from: number, to: number): Promise<void> {
   noteOwnLine(mark);
   phase = 'step2';
   selectedMove = null;
+  padSelectedSlice = null;
   setBusy(false);
   refresh();
 }
@@ -2429,6 +2856,7 @@ async function doCubeMove(move: CubeMove): Promise<void> {
   sound.confirm();
   selectedMove = null;
   hoverMove = null;
+  padSelectedSlice = null;
   setBusy(true);
   u.scene.setLabelsVisible(false);
   u.scene.setCheck([]); // the pieces are about to move
@@ -2442,7 +2870,7 @@ async function doCubeMove(move: CubeMove): Promise<void> {
     match.link.turn(plyBefore, { step1: lastEntry.step1, cube: move });
   }
 
-  await wait(80);
+  await wait(110);
   if (ui !== u) return;
   if (move.kind === 'rotate') {
     sound.rotate();
@@ -2492,22 +2920,56 @@ async function finishGame(): Promise<void> {
     justUnlocked = recordResult(match.level, result, { undos: match.undos });
     recorded = { level: match.level, result };
   }
+  const waitForOnlineReview = match.mode === 'online' && gs.winReason === 'mate' && happy && !netFinal;
+  const stagedResult = gs.status !== 'draw' && !waitForOnlineReview;
+  u.live.textContent = `${resultText(gs).title} ${resultText(gs).reason}`;
+
+  if (stagedResult) {
+    if (gs.winReason === 'selfDestruct') {
+      sound.boom();
+      await wait(660);
+    } else {
+      await wait(420);
+    }
+    if (ui !== u) return;
+    setBusy(false);
+    refresh();
+    // Stage 1: Show frameless WIN/LOSE hero centered over blurred backdrop
+    if (happy) sound.win();
+    else sound.lose();
+    showResult(false, true);
+    const modalRef = resultModal;
+    await pause(1250);
+    if (ui !== u || !modalRef || resultModal !== modalRef) return;
+    // Stage 2: Keep backdrop steady; materialize result card window + stats, buttons & aside
+    if (happy) sound.winReveal();
+    else sound.loseReveal();
+    modalRef.el.classList.remove('win-stage1');
+    modalRef.el.classList.add('win-stage2');
+    const primaryBtn = modalRef.el.querySelector<HTMLButtonElement>('.modal-actions .btn.primary');
+    setTimeout(() => primaryBtn?.focus({ preventScroll: true }), 240);
+    if (justUnlocked) {
+      sound.secret(0.75);
+      justUnlocked = false;
+    }
+    return;
+  }
+
   if (gs.status === 'draw') sound.draw();
   else if (gs.winReason === 'selfDestruct') sound.selfDestruct(happy);
   else if (happy) sound.win();
   else sound.lose();
-  u.live.textContent = `${resultText(gs).title} ${resultText(gs).reason}`;
   await wait(gs.winReason === 'selfDestruct' ? 1500 : 1100);
   if (ui !== u) return;
   setBusy(false);
   refresh();
   // online: you mated your opponent, who may check the board before the result is final
   // (the room keeps the result; nothing is recorded on this device)
-  if (match.mode === 'online' && gs.winReason === 'mate' && happy && !netFinal) {
+  if (waitForOnlineReview) {
     const how = await waitForOpponentReview(u);
     if (ui !== u || how === 'playOn') return; // they challenged the call: the game goes on
   }
-  showResult();
+  showResult(false, false);
 }
 
 /**
@@ -2516,7 +2978,7 @@ async function finishGame(): Promise<void> {
  */
 function reviewBoard(): void {
   if (!ui || busy || !canPlayOn()) return;
-  resultModal?.close();
+  resultModal?.close(true);
   resultModal = null;
   reviewing = true;
   selectedMove = null;
@@ -2541,6 +3003,31 @@ function startNextLevel(): void {
   if (!lv || match.mode !== 'cpu') return;
   setSetting('cpuLevel', lv);
   startGame({ ...match, level: lv });
+}
+
+/**
+ * 取消 (step ②): strictly undo ONE step at a time:
+ *  1) If a cube move is selected -> deselect that move (stay in step ②)
+ *  2) Else if a layer slice is selected -> deselect that slice (stay in step ②)
+ *  3) Else -> take back this turn's step ① placement/move.
+ */
+function handleStep2Cancel(): void {
+  if (!ui || locked() || phase !== 'step2' || gs.status !== 'playing') return;
+  if (selectedMove) {
+    selectedMove = null;
+    hoverMove = null;
+    sound.cancel();
+    refresh();
+    return;
+  }
+  if (padSelectedSlice) {
+    padSelectedSlice = null;
+    hoverLayer = null;
+    sound.deselect();
+    refresh();
+    return;
+  }
+  cancelStep1();
 }
 
 /** 取消 (step ②): take back this turn's placement or move, to make it again. */
@@ -2569,7 +3056,8 @@ function restore(snap: Snapshot): void {
   log = snap.log;
   selectedMove = null;
   hoverMove = null;
-  resultModal?.close();
+  padSelectedSlice = null;
+  resultModal?.close(true);
   resultModal = null;
   ui.scene.clearWin();
   if (wasOver) clockOn();
@@ -2684,7 +3172,6 @@ function onControlEvent(e: ControlEvent): void {
   if (oppActing() && e.type !== 'showResult' && e.type !== 'replay' && e.type !== 'title') return;
   switch (e.type) {
     case 'hoverMove':
-      if (e.move && (!hoverMove || !movesEqual(e.move, hoverMove))) sound.hover();
       hoverMove = e.move;
       updatePreview();
       break;
@@ -2697,18 +3184,24 @@ function onControlEvent(e: ControlEvent): void {
       if (selectedMove && !reviewing) void doCubeMove(selectedMove);
       break;
     case 'cancel':
-      cancelStep1();
+      handleStep2Cancel();
       break;
     case 'peekLast':
+      if (e.on && !peekLast) sound.preview();
       peekLast = e.on;
       updatePreview();
+      break;
+    case 'axisSwitch':
+      sound.click();
+      break;
+    case 'toggleLog':
+      sound.toggle(e.open);
       break;
     case 'deselectPiece':
       deselectPiece();
       break;
     case 'showResult':
-      sound.click();
-      showResult();
+      showResult(true);
       break;
     case 'review':
       sound.click();
@@ -2743,9 +3236,17 @@ function cancelMove(): void {
 
 // ── Toggles ────────────────────────────────────────────────────────────────
 function toggleSound(): void {
-  setSetting('sound', !settings.sound);
-  sound.unlock();
-  sound.toggle(settings.sound);
+  const next = !settings.sound;
+  if (!next) {
+    settings = { ...settings, sound: false };
+    saveSettings(settings);
+    sound.playOffThenMute();
+    if (ui) syncTopButtons();
+  } else {
+    setSetting('sound', true);
+    sound.unlock();
+    sound.toggle(true);
+  }
   toast(settings.sound ? t().game.soundOn : t().game.soundOff);
 }
 function toggleSymbols(): void {
@@ -2763,14 +3264,22 @@ function onKey(e: KeyboardEvent): void {
   if (!ui || e.defaultPrevented || isModalOpen()) return;
   const t = e.target as HTMLElement | null;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return;
-  const k = e.key;
+  const k = e.key === 'Process'
+    ? (e.code === 'KeyW' ? 'w' : e.code === 'KeyA' ? 'a' : e.code === 'KeyS' ? 's' : e.code === 'KeyD' ? 'd' : e.code === 'KeyQ' ? 'q' : e.code === 'KeyE' ? 'e' : e.key)
+    : e.key;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const scene = ui.scene;
   switch (k) {
     case 'Escape':
       if (oppActing()) break;
+      if (stepHelpMenuOpen) {
+        stepHelpMenuOpen = false;
+        sound.click();
+        renderStep1Help(true);
+        break;
+      }
       if (reviewing) cancelMove();
-      else if (phase === 'step2') cancelStep1();
+      else if (phase === 'step2') handleStep2Cancel();
       else deselectPiece();
       break;
     case 'Enter': {
@@ -2784,19 +3293,25 @@ function onKey(e: KeyboardEvent): void {
       break;
     }
     case 'm': case 'M': toggleSound(); break;
-    case 's': case 'S': toggleSymbols(); break;
+    case 'x': case 'X': toggleSymbols(); break;
     case 'v': case 'V': toggleExplode(); break;
     case 'h': case 'H': case '?': showRules(); break;
-    case 'r': case 'R': case '1': scene.setView('iso'); break;
-    case '2': scene.setView('front'); break;
-    case '3': scene.setView('top'); break;
-    case '4': scene.setView('side'); break;
-    case 'ArrowLeft': e.preventDefault(); scene.orbit(0.2, 0); break;
-    case 'ArrowRight': e.preventDefault(); scene.orbit(-0.2, 0); break;
-    case 'ArrowUp': e.preventDefault(); scene.orbit(0, -0.15); break;
-    case 'ArrowDown': e.preventDefault(); scene.orbit(0, 0.15); break;
-    case '+': case '=': case ';': scene.zoomBy(0.88); break;
-    case '-': case '_': scene.zoomBy(1 / 0.88); break;
+    case 'r': case 'R': case '1': sound.click(); scene.setView('iso'); break;
+    case '2': sound.click(); scene.setView('front'); break;
+    case '3': sound.click(); scene.setView('top'); break;
+    case '4': sound.click(); scene.setView('side'); break;
+    case 'a': case 'A': case 'ArrowLeft': e.preventDefault(); scene.orbit(0.2, 0); break;
+    case 'd': case 'D': case 'ArrowRight': e.preventDefault(); scene.orbit(-0.2, 0); break;
+    case 'w': case 'W': case 'ArrowUp': e.preventDefault(); scene.orbit(0, -0.15); break;
+    case 's': case 'S': case 'ArrowDown': e.preventDefault(); scene.orbit(0, 0.15); break;
+    case 'e': case 'E': case '+': case '=': case ';':
+      if (!e.repeat) sound.click();
+      scene.zoomBy(0.88);
+      break;
+    case 'q': case 'Q': case '-': case '_':
+      if (!e.repeat) sound.click();
+      scene.zoomBy(1 / 0.88);
+      break;
     default: break;
   }
 }
@@ -2806,13 +3321,40 @@ function onKey(e: KeyboardEvent): void {
 function showRules(): void {
   const m = openModal({
     title: t().rules.title, subtitle: t().rules.tag, content: rulesHTML(), className: 'wide rules-modal',
-    actions: [{ label: t().common.close, kind: 'primary' }],
   });
-  // table of contents: jump within the dialog (no URL change)
-  m.el.querySelectorAll<HTMLButtonElement>('.rules-nav button').forEach(b => {
-    b.addEventListener('click', () => {
+  const tabs = [...m.el.querySelectorAll<HTMLButtonElement>('.rules-tab')];
+  const panels = [...m.el.querySelectorAll<HTMLElement>('.rules-panel')];
+  const win = m.el.querySelector<HTMLElement>('.rules-win');
+  const selectTab = (id: string, focusTab = false): void => {
+    tabs.forEach(tab => {
+      const on = tab.dataset['tab'] === id;
+      tab.classList.toggle('on', on);
+      tab.setAttribute('aria-selected', String(on));
+      tab.tabIndex = on ? 0 : -1;
+      if (on && focusTab) tab.focus();
+    });
+    panels.forEach(panel => {
+      panel.hidden = panel.dataset['panel'] !== id;
+    });
+    if (win) win.scrollTop = 0;
+  };
+  tabs.forEach((tab, idx) => {
+    tab.addEventListener('click', () => {
       sound.click();
-      m.el.querySelector(`#${b.dataset['to'] ?? ''}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      selectTab(tab.dataset['tab'] ?? 'quick');
+    });
+    tab.addEventListener('keydown', e => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      e.preventDefault();
+      const next = (idx + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+      sound.click();
+      selectTab(tabs[next].dataset['tab'] ?? 'quick', true);
+    });
+  });
+  m.el.querySelectorAll<HTMLButtonElement>('[data-jump]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      sound.click();
+      selectTab(btn.dataset['jump'] ?? 'quick');
     });
   });
 }
@@ -2821,14 +3363,14 @@ function showRules(): void {
  * The result: YOU WIN / CPU WIN (PLAYER n WIN), a few figures, and タイトルへ・もう一度・次のレベル.
  * After a 詰み loss, 「盤面を確認する」 comes in a window of its own beside it.
  */
-function showResult(): void {
+function showResult(reopen = false, stagedWin = false): void {
   if (!ui || gs.status === 'playing') return;
   if (reviewing) {
     reviewing = false;
     selectedMove = null;
     refresh();
   }
-  resultModal?.close();
+  resultModal?.close(true);
   const TR = t().result, TC = t().common;
   const r = resultText(gs);
   const winner: Player | null = gs.status === 'win:O' ? 'O' : gs.status === 'win:X' ? 'X' : null;
@@ -2847,25 +3389,31 @@ function showResult(): void {
     : '';
   const body = `
     <div class="result" style="--rc:${r.color}">
-      <div class="result-icon">${winner ? `<span class="rchip ${winner.toLowerCase()}">${PLAYER_COLORS[winner].glyph}</span>` : '<span class="rchip draw">＝</span>'}</div>
-      <div class="result-title">${r.title}</div>
-      ${r.reason ? `<div class="result-reason">${r.reason}</div>` : ''}
-      <dl class="stats">
-        <div><dt>${TR.moves}</dt><dd>${gs.ply}</dd></div>
-        ${clocked && me
-          ? `<div><dt>${TR.timeLeft}</dt><dd>${myLeft > 0 || gs.winReason === 'timeout'
-            ? fmtClock(myLeft) : TR.byoyomi}</dd></div>`
-          : `<div><dt>${TR.placedMoved}</dt><dd>${placed}${getLang() === 'ja' ? '／' : ' / '}${moved}</dd></div>`}
-        <div><dt>${TR.elapsed}</dt><dd>${fmtTime(currentElapsed())}</dd></div>
-      </dl>
-      ${unlock}
-      ${resultNote()}
+      <div class="result-hero">
+        <div class="result-icon">${winner ? `<span class="rchip ${winner.toLowerCase()}">${PLAYER_COLORS[winner].glyph}</span>` : '<span class="rchip draw">＝</span>'}</div>
+        <div class="result-title">${r.title}</div>
+      </div>
+      <div class="result-details">
+        <div class="result-details-inner">
+          ${r.reason ? `<div class="result-reason">${r.reason}</div>` : ''}
+          <dl class="stats">
+            <div><dt>${TR.moves}</dt><dd>${gs.ply}</dd></div>
+            ${clocked && me
+              ? `<div><dt>${TR.timeLeft}</dt><dd>${myLeft > 0 || gs.winReason === 'timeout'
+                ? fmtClock(myLeft) : TR.byoyomi}</dd></div>`
+              : `<div><dt>${TR.placedMoved}</dt><dd>${placed}${getLang() === 'ja' ? '／' : ' / '}${moved}</dd></div>`}
+            <div><dt>${TR.elapsed}</dt><dd>${fmtTime(currentElapsed())}</dd></div>
+          </dl>
+          ${unlock}
+          ${resultNote()}
+        </div>
+      </div>
       ${adSlot('result')}
     </div>`;
   const actions: ModalAction[] = [
     { label: TC.toTitle, kind: 'ghost', onClick: () => { renderTitle(); } },
     {
-      label: TC.replay, kind: 'primary', autofocus: true,
+      label: TC.replay, kind: 'primary', autofocus: !stagedWin,
       // online: a new random opponent, or a rematch with the same one (合言葉)
       onClick: () => { if (match.mode === 'online') setTimeout(onlineAgain, 0); else startGame(); },
     },
@@ -2877,16 +3425,18 @@ function showResult(): void {
       <p>${TR.reviewBody(nameOf(other(gs.current)))}</p>
       <button type="button" class="btn ok" data-act="review">${icon('eye')}${TR.review}</button>`
     : undefined;
+  const cls = `result-modal${reopen ? ' reopen' : ''}${stagedWin ? ' win-stage1' : ''}`;
   resultModal = openModal({
     content: body,
-    className: 'result-modal',
+    className: cls,
     actions,
     aside,
+    silentOpen: !reopen,
     onClose: () => { resultModal = null; },
   });
   resultModal.aside?.querySelector('[data-act="review"]')?.addEventListener('click', () => { sound.click(); reviewBoard(); });
   fillAds(resultModal.el);
-  if (justUnlocked) {
+  if (justUnlocked && !stagedWin) {
     sound.secret(0.5);
     justUnlocked = false;
   }
@@ -2932,6 +3482,7 @@ function showSettings(note?: string): void {
       <div class="row"><span>${S.anim}</span>${seg<AnimSpeed>('animSpeed', [['slow', S.slow], ['normal', S.normal], ['fast', S.fast]], settings.animSpeed)}</div>
       <label class="row"><span>${S.symbols}<small>${S.symbolsSub}</small></span><input type="checkbox" class="switch" data-k="showSymbols" ${settings.showSymbols ? 'checked' : ''}></label>
       <label class="row"><span>${S.hints}<small>${S.hintsSub}</small></span><input type="checkbox" class="switch" data-k="showHints" ${settings.showHints ? 'checked' : ''}></label>
+      <label class="row"><span>${S.step1Help}<small>${S.step1HelpSub}</small></span><input type="checkbox" class="switch" data-k="showStep1Help" ${(settings.showStep1Help || settings.showStep2Help) ? 'checked' : ''}></label>
       <label class="row"><span>${S.explode}<small>${S.explodeSub}</small></span><input type="checkbox" class="switch" data-k="explode" ${settings.explode ? 'checked' : ''}></label>
     </section>
     <section class="set-card rules">
@@ -2945,10 +3496,27 @@ function showSettings(note?: string): void {
 
   body.querySelectorAll<HTMLInputElement>('input.switch').forEach(inp => {
     inp.addEventListener('change', () => {
-      const k = inp.dataset['k'] as 'sound' | 'showSymbols' | 'showHints' | 'explode';
-      setSetting(k, inp.checked);
-      sound.unlock();
-      sound.toggle(inp.checked);
+      const k = inp.dataset['k'] as 'sound' | 'showSymbols' | 'showHints' | 'showStep1Help' | 'explode';
+      if (k === 'sound' && !inp.checked) {
+        settings = { ...settings, sound: false };
+        saveSettings(settings);
+        sound.playOffThenMute();
+        if (ui) syncTopButtons();
+      } else if (k === 'showStep1Help') {
+        if (inp.checked) {
+          step1HelpHiddenMatch = false;
+          step2HelpHiddenMatch = false;
+        }
+        settings = { ...settings, showStep1Help: inp.checked, showStep2Help: inp.checked };
+        saveSettings(settings);
+        applySettings();
+        sound.unlock();
+        sound.toggle(inp.checked);
+      } else {
+        setSetting(k, inp.checked);
+        sound.unlock();
+        sound.toggle(inp.checked);
+      }
     });
   });
   const vol = body.querySelector<HTMLInputElement>('input[data-k="volume"]');
@@ -2959,22 +3527,20 @@ function showSettings(note?: string): void {
       b.addEventListener('click', () => {
         g.querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', String(x === b)));
         const v = b.dataset['v'];
-        if (g.dataset['seg'] === 'animSpeed') setSetting('animSpeed', v as AnimSpeed);
-        else setSetting('firstPlayer', v as FirstPlayer);
-        sound.click();
+        if (g.dataset['seg'] === 'animSpeed') { setSetting('animSpeed', v as AnimSpeed); sound.click(); }
+        else { setSetting('firstPlayer', v as FirstPlayer); sound.click(); }
       });
     });
   });
   const sel = body.querySelector<HTMLSelectElement>('select[data-k="turnLimit"]');
   sel?.addEventListener('change', () => { setSetting('turnLimit', sel.value ? Number(sel.value) : null); sound.click(); });
 
-  const m = openModal({ title: S.title, subtitle: S.tag, content: body, className: 'settings-modal', actions: [{ label: t().common.close, kind: 'primary' }] });
+  const m = openModal({ title: S.title, subtitle: S.tag, content: body, className: 'settings-modal' });
   const card = body.querySelector<HTMLElement>('.set-card.online');
   if (card) {
     wireDocLinks(card);
     card.querySelector('[data-act="delete-online"]')?.addEventListener('click', () => {
-      sound.click();
-      m.close();
+      m.close(true);
       setTimeout(confirmDeleteOnline, 0);
     });
     if (note) card.insertAdjacentHTML('beforeend', `<p class="set-note" role="status">${icon('check')}${note}</p>`);
