@@ -260,7 +260,7 @@ function clockFaces(): Record<Player, ClockFace> | null {
     const active = gs.status === 'playing' && gs.current === p;
     const tt = turnTime(c, c.left[p], active ? used : 0);
     if (tt.phase === 'main') return { text: fmtClock(tt.ms), state: !active ? 'idle' : tt.ms <= 30_000 ? 'low' : 'run' };
-    return { text: t().hud.byoyomi(Math.ceil(tt.ms / 1000)), state: active ? 'byo' : 'idle' };
+    return { text: t().hud.byoyomi(Math.ceil(tt.ms / 1000)), state: active ? 'byo' : 'idle', sec: true };
   };
   return { O: face('O'), X: face('X') };
 }
@@ -272,7 +272,7 @@ function renderClocks(): void {
   for (const p of ['O', 'X'] as const) {
     const el = ui.hud.querySelector<HTMLElement>(`[data-clock="${p}"]`);
     if (!el) continue;
-    const cls = `hud-clock ${f[p].state}`;
+    const cls = `hud-clock ${f[p].state}${f[p].sec ? ' sec' : ''}`;
     if (el.className !== cls) el.className = cls;
     const b = el.querySelector('b');
     if (b && b.textContent !== f[p].text) b.textContent = f[p].text;
@@ -1915,7 +1915,7 @@ function renderGame(holdForIntro = false): boolean {
   // the ad banner above the top bar shows on PCs only (style.css, "Ads")
   const ads = adsOn();
   root.innerHTML = `
-    <div class="game${ads ? ' has-ad' : ''}" data-turn="${gs.current}" data-pc-phase="step1" data-pc-map-exp="false">
+    <div class="game${ads ? ' has-ad' : ''}" data-turn="${gs.current}" data-bar="${net ? 'online' : gameClock() ? 'clock' : 'plain'}" data-pc-phase="step1" data-pc-map-exp="false">
       ${adSlot('game')}
       <header class="topbar">
         <button type="button" class="brand" data-act="home" title="${G.toTitleTip}">CUBE<b>6</b></button>
@@ -1983,9 +1983,18 @@ function renderGame(holdForIntro = false): boolean {
   if (ads) fillAds(el);
   const schematic = new Schematic(el.querySelector('#schematic') as HTMLElement);
   const controls = new Controls(el.querySelector('#controls') as HTMLElement);
-  // mobile: the pinned board sits right under the (wrapping) top bar
+  // on phones the pinned board sits right under the top bar; on PCs the bar floats over the board,
+  // so the axis compass starts below it. Either way the bar's height depends on what it holds.
   const topbar = el.querySelector('.topbar') as HTMLElement;
-  const topRO = new ResizeObserver(() => el.style.setProperty('--top-h', `${topbar.offsetHeight}px`));
+  let topKey = '';
+  const topRO = new ResizeObserver(() => {
+    const h = topbar.offsetHeight;
+    const floating = getComputedStyle(topbar).position === 'absolute';
+    if (topKey === (topKey = `${h} ${floating}`)) return;
+    el.style.setProperty('--top-h', `${h}px`);
+    stage.style.setProperty('--gizmo-top', floating ? `${h - 6}px` : '0px');
+    scene.syncLayout();
+  });
   topRO.observe(topbar);
   ui = {
     el, scene, schematic, controls, topRO,

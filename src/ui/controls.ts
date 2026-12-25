@@ -9,8 +9,8 @@ import { getLang, t } from './i18n';
 /** What a previewed cube move would do, from the mover's side. */
 export type Outcome = 'mate' | 'check' | 'escape' | 'notBroken' | 'self' | 'limit';
 
-/** One player's clock as shown: running / low / on 秒読み / waiting. */
-export interface ClockFace { text: string; state: 'idle' | 'run' | 'low' | 'byo' }
+/** One player's clock as shown: running / low / on 秒読み / waiting; `sec`: main time used up, so it shows 秒読み. */
+export interface ClockFace { text: string; state: 'idle' | 'run' | 'low' | 'byo'; sec?: boolean }
 
 export type ControlEvent =
   | { type: 'hoverMove'; move: CubeMove | null }
