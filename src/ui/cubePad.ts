@@ -19,6 +19,14 @@ export type AxisVecs = Record<Axis, { dx: number; dy: number; len: number; towar
 
 const TAB_AXES: readonly Axis[] = ['Y', 'X', 'Z'];
 
+/**
+ * Choosing a layer with the keyboard is off for now: it will be designed together with the other keys.
+ * The frame is in place: with this on, Tab reaches the layers of the cube, and what Enter / Space do on
+ * one goes where "keyboard layers" is marked below.
+ */
+const KEYBOARD_LAYERS: boolean = false;
+const LAYER_TAB_INDEX = KEYBOARD_LAYERS ? 0 : -1;
+
 export function describeCubeMove(move: CubeMove): string {
   const C = t().controls;
   if (move.kind === 'rotate') {
@@ -243,7 +251,7 @@ function buildLiveCubeSvg(opts: LiveCubeOpts): string {
     } else if (endPickupMode) {
       if (isEnd && endMove) {
         const dirAttr = `${axis}:${endMove.dir}`;
-        out += `<g class="cp-slice cp-end-slice tier-${tierIdx}${on ? ' on' : ''}${dim ? ' dim' : ''}" data-end-slide="${dirAttr}" role="button" tabindex="0">
+        out += `<g class="cp-slice cp-end-slice tier-${tierIdx}${on ? ' on' : ''}${dim ? ' dim' : ''}" data-end-slide="${dirAttr}" role="button" tabindex="${LAYER_TAB_INDEX}">
           <title>${C.endToBackTip(`${axis}${layer + 1}`)}</title>
           ${facesSvg}${piecesSvg}
         </g>`;
@@ -251,7 +259,7 @@ function buildLiveCubeSvg(opts: LiveCubeOpts): string {
         out += `<g class="cp-slice cp-mid-locked tier-${tierIdx}${dim ? ' dim' : ''}">${facesSvg}${piecesSvg}</g>`;
       }
     } else {
-      out += `<g class="cp-slice tier-${tierIdx}${on ? ' on' : ''}${dim ? ' dim' : ''}" data-slice="${axis}:${layer}" role="button" tabindex="0">
+      out += `<g class="cp-slice tier-${tierIdx}${on ? ' on' : ''}${dim ? ' dim' : ''}" data-slice="${axis}:${layer}" role="button" tabindex="${LAYER_TAB_INDEX}">
         <title>${axis}${layer + 1}</title>
         ${facesSvg}${piecesSvg}
       </g>`;
@@ -471,6 +479,8 @@ export interface CubePadCtx {
   onHoverMove: (m: CubeMove | null) => void;
   onSelectMove: (m: CubeMove) => void;
   onHoverLayer: (lp: LayerPick | null) => void;
+  /** A layer is being held or dragged (true) / was let go (false). */
+  onLayerDrag: (on: boolean) => void;
 }
 
 export interface CubePadHandle {
@@ -624,6 +634,7 @@ export function renderCubePad(host: HTMLElement, ctx: CubePadCtx): CubePadHandle
     renderCube(curBasis);
     camUpdaters.push(renderCube);
 
+    // (keyboard layers: a 'keydown' listener on svgBox goes here, calling ctx.onSelectSlice)
     // Event-delegated hover + click + live drag-to-rotate
     let lastHoverKey = '';
     svgBox.addEventListener('pointermove', e => {
@@ -648,6 +659,7 @@ export function renderCubePad(host: HTMLElement, ctx: CubePadCtx): CubePadHandle
       const lp: LayerPick = { axis: ax, layer: lv };
       e.preventDefault();
       try { svgBox.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      ctx.onLayerDrag(true);
       const x0 = e.clientX;
       let dragged = false;
       let lastFrac = 0;
@@ -667,6 +679,7 @@ export function renderCubePad(host: HTMLElement, ctx: CubePadCtx): CubePadHandle
         svgBox.removeEventListener('pointermove', onMove);
         svgBox.removeEventListener('pointerup', onUp);
         svgBox.removeEventListener('pointercancel', onUp);
+        ctx.onLayerDrag(false);
         ctx.scene.setDragPreview(null, 0);
         liveLv = null;
         liveAng = 0;

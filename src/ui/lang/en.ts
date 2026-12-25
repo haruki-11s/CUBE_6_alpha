@@ -253,8 +253,6 @@ const en: Messages = {
   },
 
   result: {
-    mate: 'Checkmate',
-    notBroken: 'Check not broken',
     timeout: 'Out of time',
     selfDestruct: 'Self-destruct',
     limit: n => `Move limit (${n ?? '-'})`,
@@ -291,7 +289,9 @@ const en: Messages = {
     slow: 'Slow', normal: 'Normal', fast: 'Fast',
     symbols: 'Symbols', symbolsSub: 'Show ○× on the 3D pieces',
     hints: 'Hints', hintsSub: 'Preview outcomes and completed lines',
-    step1Help: 'Move guide', step1HelpSub: 'Show Step ① & Step ② guide windows in play',
+    step1Help: 'Move guide ①', step1HelpSub: 'Show the Step ① guide window in play',
+    step2Help: 'Move guide ②', step2HelpSub: 'Show the Step ② guide window in play',
+    autoScroll: 'Auto-scroll', autoScrollSub: 'Scroll to Confirm when you pick a move',
     explode: 'Spread layers', explodeSub: 'Space the layers out to see inside',
     rules: 'Game rules', rulesSub: '(from your next new game)',
     first: 'First player', firstSub: 'In two-player games',
@@ -331,7 +331,7 @@ const en: Messages = {
     helpHideTempSub: 'This match only (shows next game)',
     helpHideForever: 'Don’t show again',
     helpHideForeverSub: 'Future games too (re-enable in Settings)',
-    helpStep2Lead: 'Pick <b>Rotate</b> (turn one layer 90°) or <b>Slide</b> (shift the 3 layers) on the right, then press <b>Confirm</b>.<br><small>Use side tabs for axes. Press Undo before confirming to step back.</small>',
+    helpStep2Lead: 'Pick <b>Rotate</b> (turn one layer 90°) or <b>Slide</b> (shift the 3 layers) <span class="if-panel-right">on the right</span><span class="if-panel-below">in the panel below</span>, then press <b>Confirm</b>.<br><small>Use side tabs for axes. Press Undo before confirming to step back.</small>',
     cubeTitle: 'Cube move',
     gridAria: 'Choose a cube move',
     axis: a => `${a} axis`,

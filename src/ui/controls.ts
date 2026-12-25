@@ -334,7 +334,7 @@ export class Controls {
     return el;
   }
 
-  /** 「盤面を確認する」: preview any cube move on the final board; 「誤審の訂正」 plays on. */
+  /** 「盤面を確認する」: preview any cube move on the final board; 「誤審の訂正」 plays on. (「結果に戻る」 is at the top of the board.) */
   private reviewCard(v: ControlsView): HTMLElement {
     const C = t().controls;
     const el = document.createElement('section');
@@ -355,12 +355,10 @@ export class Controls {
       <div class="misjudge">
         <button type="button" class="btn ok" data-act="play-on">${icon('flag')}${C.playOn}</button>
         <p>${C.playOnNote}</p>
-      </div>
-      <button type="button" class="btn ghost" data-act="result">${icon('trophy')}${C.backToResult}</button>`);
+      </div>`);
     this.selLabel = el.querySelector<HTMLElement>('.sel-label');
     this.outcomeEl = el.querySelector<HTMLElement>('.outcome');
     el.querySelector('[data-act="play-on"]')?.addEventListener('click', () => this.emit({ type: 'playOn' }));
-    el.querySelector('[data-act="result"]')?.addEventListener('click', () => this.emit({ type: 'showResult' }));
     return el;
   }
 

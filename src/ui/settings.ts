@@ -16,6 +16,7 @@ export interface Settings {
   showHints: boolean;      // outcome prediction + completed-line preview
   showStep1Help: boolean;  // Step ① placement/move floating help window
   showStep2Help: boolean;  // Step ② cube-move floating help window
+  autoScroll: boolean;     // Step ②: scroll to 「確定」 once a cube move is chosen
   explode: boolean;        // spread the layers apart
   turnLimit: number | null;
   firstPlayer: FirstPlayer;
@@ -44,6 +45,7 @@ export function defaultSettings(): Settings {
     showHints: true,
     showStep1Help: true,
     showStep2Help: true,
+    autoScroll: true,
     explode: false,
     turnLimit: null,
     firstPlayer: 'O',
@@ -71,6 +73,7 @@ export function loadSettings(): Settings {
       showHints: bool(v.showHints, d.showHints),
       showStep1Help: bool(v.showStep1Help, d.showStep1Help),
       showStep2Help: bool(v.showStep2Help, d.showStep2Help),
+      autoScroll: bool(v.autoScroll, d.autoScroll),
       explode: bool(v.explode, d.explode),
       turnLimit: v.turnLimit === null || (typeof v.turnLimit === 'number' && Number.isInteger(v.turnLimit) && v.turnLimit > 0)
         ? (v.turnLimit as number | null) : d.turnLimit,

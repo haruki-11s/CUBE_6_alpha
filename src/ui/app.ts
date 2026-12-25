@@ -113,6 +113,10 @@ let padMode: 'rotate' | 'slide' = 'rotate';
 let padOpenAxis: Axis | null = null;
 let padSelectedSlice: LayerPick | null = null;
 let padCamUpdater: ((basis: CameraBasis) => void) | null = null;
+/** A layer is being dragged on the cube pad: Esc and Enter wait until it is let go. */
+let layerDragging = false;
+/** The turn (its gs.ply) in which 「確定」 was scrolled into view, at most once a turn. */
+let confirmShownPly = -1;
 
 // ── Opponent: a second person on this device, the CPU, or someone online ───────
 let match: GameMatch = { mode: 'local', undos: 0 };
@@ -1901,6 +1905,7 @@ function renderGame(holdForIntro = false): boolean {
   hoverMove = null;
   selectedMove = null;
   peekLast = false;
+  confirmShownPly = -1;
   cpuActing = false;
   cpuToken++;
   // the CPU's engine (online, the opponent's moves come from the room)
@@ -1940,6 +1945,7 @@ function renderGame(holdForIntro = false): boolean {
       </button>
       <main class="stage" id="stage">
         ${net ? '<div class="net-banner" id="net-banner" role="status" hidden></div>' : ''}
+        <button type="button" class="btn primary back-result" data-act="back-result">${icon('trophy')}${t().controls.backToResult}</button>
         <div class="toast-host" id="toasts" aria-live="polite"></div>
         <div class="start-splash" id="start-splash" aria-hidden="true"></div>
         <div class="turn-banner" id="banner" aria-hidden="true"></div>
@@ -2049,6 +2055,8 @@ function renderGame(holdForIntro = false): boolean {
       else if (act === 'zoom-out') scene.zoomBy(1 / 0.85);
     });
   });
+  // shown while the final board is being checked (.game.reviewing)
+  el.querySelector('[data-act="back-result"]')?.addEventListener('click', () => showResult(true));
   mobTab = 'ctl';
   lastMobKey = '';
   pcMapExpanded = false;
@@ -2068,6 +2076,8 @@ function renderGame(holdForIntro = false): boolean {
     const zBtn = el.querySelector<HTMLButtonElement>('[data-sch-zoom]');
     if (zBtn) zBtn.setAttribute('aria-expanded', String(pcMapExpanded));
   };
+  // after a click the map's button lets go of the focus, so that Enter keeps meaning "confirm"
+  const dropFocus = (e: MouseEvent): void => { if (e.detail > 0) (document.activeElement as HTMLElement | null)?.blur(); };
   const schEl = el.querySelector<HTMLElement>('#schematic');
   const isPcMiniStage = (): boolean =>
     el.dataset['pcPhase'] === 'step2'
@@ -2080,6 +2090,7 @@ function renderGame(holdForIntro = false): boolean {
       e.preventDefault();
       sound.click();
       setPcMapExpanded(true);
+      dropFocus(e);
     }
   }, true);
   el.querySelector<HTMLButtonElement>('[data-sch-zoom]')?.addEventListener('click', e => {
@@ -2087,11 +2098,13 @@ function renderGame(holdForIntro = false): boolean {
     if (!isPcMiniStage()) return;
     sound.click();
     setPcMapExpanded(!pcMapExpanded);
+    dropFocus(e);
   });
-  el.querySelector<HTMLButtonElement>('[data-pc-mini-slot]')?.addEventListener('click', () => {
+  el.querySelector<HTMLButtonElement>('[data-pc-mini-slot]')?.addEventListener('click', e => {
     if (!pcMapExpanded) return;
     sound.click();
     setPcMapExpanded(false);
+    dropFocus(e);
   });
 
   applySettings();
@@ -2247,11 +2260,8 @@ function resultText(state: GameState): { title: string; reason: string; color: s
     const title = match.mode === 'cpu' ? (w === match.human ? 'YOU WIN' : 'CPU WIN')
       : match.mode === 'online' ? (w === match.found.me ? 'YOU WIN' : 'YOU LOSE')
       : `${nameOf(w)} WIN`;
-    const R = t().result;
-    const reason = state.winReason === 'timeout' ? R.timeout
-      : state.winReason === 'selfDestruct' ? R.selfDestruct
-      : state.winReason === 'mate' ? R.mate
-      : state.winReason === 'notBroken' ? R.notBroken : '';
+    const reason = state.winReason === 'timeout' ? t().result.timeout
+      : state.winReason === 'selfDestruct' ? t().result.selfDestruct : '';
     return { title, reason, color: PLAYER_COLORS[w].css };
   }
   return { title: 'DRAW', reason: t().result.limit(state.settings.turnLimit), color: '#ffcc4d' };
@@ -2264,6 +2274,10 @@ function refresh(): void {
   // the panel is rebuilt below, so elements under the pointer won't fire "leave"
   hoverMove = null;
   peekLast = false;
+  if (layerDragging) { // (and a drag still going on, when time runs out for example, won't end by itself)
+    layerDragging = false;
+    scene.setDragPreview(null, 0);
+  }
   el.dataset['turn'] = gs.current;
   el.classList.toggle('over', gs.status !== 'playing');
   el.classList.toggle('reviewing', reviewing);
@@ -2341,8 +2355,10 @@ function refresh(): void {
             padSelectedSlice = { axis: m.axis, layer: m.layer };
           }
           refresh();
+          showConfirm();
         },
         onHoverLayer: lp => onLayerHover(lp),
+        onLayerDrag: on => { layerDragging = on; },
       });
       padCamUpdater = res.updateCamera ?? null;
     }) : undefined,
@@ -2354,6 +2370,24 @@ function refresh(): void {
   renderStep1Help();
   persist();
   maybeStartCpu();
+}
+
+/**
+ * After a cube move is chosen: scrolls to 「確定」 if it is out of sight (設定: 自動スクロール).
+ * Only once a turn, so that choosing again never moves the panel under the player's finger.
+ */
+function showConfirm(): void {
+  if (!ui || !settings.autoScroll || reviewing || confirmShownPly === gs.ply) return;
+  const card = ui.el.querySelector<HTMLElement>('.confirm-card');
+  const row = card?.querySelector('.confirm-row');
+  const panel = ui.el.querySelector('#controls');
+  if (!card || !row || !panel) return;
+  // the panel itself scrolls on PCs, the whole page on phones
+  const bottom = Math.min(window.innerHeight, panel.getBoundingClientRect().bottom);
+  if (row.getBoundingClientRect().bottom <= bottom) return;
+  confirmShownPly = gs.ply;
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  card.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' });
 }
 
 /** Renders the frontmost Step ① / ② help window (with compact × popover) and stage Step ① pill. */
@@ -2399,6 +2433,7 @@ function renderStep1Help(force = false): void {
     lastHelpRenderKey = '';
     host.hidden = true;
     host.innerHTML = '';
+    placeToasts();
     return;
   }
 
@@ -2458,6 +2493,7 @@ function renderStep1Help(force = false): void {
       ${checkHtml}
       ${leadHtml}
     </section>`;
+  placeToasts();
 
   const hideTemp = (): void => {
     sound.click();
@@ -2697,6 +2733,24 @@ function announceTurn(): void {
   else sound.turn(gs.current);
 }
 
+/** While the help window is open, notices move left of it (below it if there is no room); otherwise they are centred. */
+function placeToasts(): void {
+  if (!ui) return;
+  const host = ui.toasts;
+  host.style.removeProperty('--dx');
+  host.style.removeProperty('--dy');
+  const card = ui.step1Help.querySelector('.step1-help-card')?.getBoundingClientRect();
+  if (!card || !host.childElementCount) return;
+  const box = host.getBoundingClientRect();
+  if (box.right <= card.left || box.left >= card.right || box.bottom <= card.top || box.top >= card.bottom) return;
+  const gap = 10;
+  const compass = ui.el.querySelector('.gz-bg')?.getBoundingClientRect();
+  const left = (compass?.right ?? 0) + gap;
+  const dx = card.left - gap - box.right;
+  if (box.left + dx >= left) host.style.setProperty('--dx', `${dx}px`);
+  else host.style.setProperty('--dy', `${card.bottom + gap - box.top}px`);
+}
+
 function toast(msg: string, kind: 'info' | 'warn' = 'info'): void {
   if (!ui) return;
   const host = ui.toasts;
@@ -2705,6 +2759,7 @@ function toast(msg: string, kind: 'info' | 'warn' = 'info'): void {
   el.textContent = msg;
   host.appendChild(el);
   while (host.children.length > 3) host.firstElementChild?.remove();
+  placeToasts();
   setTimeout(() => {
     el.classList.add('out');
     setTimeout(() => el.remove(), 320);
@@ -2955,8 +3010,8 @@ async function finishGame(): Promise<void> {
     else sound.loseReveal();
     modalRef.el.classList.remove('win-stage1');
     modalRef.el.classList.add('win-stage2');
-    const primaryBtn = modalRef.el.querySelector<HTMLButtonElement>('.modal-actions .btn.primary');
-    setTimeout(() => primaryBtn?.focus({ preventScroll: true }), 240);
+    const review = modalRef.aside?.querySelector<HTMLButtonElement>('[data-act="review"]');
+    setTimeout(() => { if (resultModal === modalRef) review?.focus({ preventScroll: true }); }, 240);
     if (justUnlocked) {
       sound.secret(0.75);
       justUnlocked = false;
@@ -3022,21 +3077,24 @@ function startNextLevel(): void {
  */
 function handleStep2Cancel(): void {
   if (!ui || locked() || phase !== 'step2' || gs.status !== 'playing') return;
+  if (!releaseSelection()) cancelStep1();
+}
+
+/** Lets go of the chosen cube move or, without one, of the chosen layer; false if nothing was chosen. */
+function releaseSelection(): boolean {
   if (selectedMove) {
     selectedMove = null;
     hoverMove = null;
     sound.cancel();
-    refresh();
-    return;
-  }
-  if (padSelectedSlice) {
+  } else if (padSelectedSlice) {
     padSelectedSlice = null;
     hoverLayer = null;
     sound.deselect();
-    refresh();
-    return;
+  } else {
+    return false;
   }
-  cancelStep1();
+  refresh(); // (rebuilds the cube pad, so its buttons and layers lose the colour of the choice)
+  return true;
 }
 
 /** 取消 (step ②): take back this turn's placement or move, to make it again. */
@@ -3236,13 +3294,6 @@ function onControlEvent(e: ControlEvent): void {
   }
 }
 
-function cancelMove(): void {
-  if (!selectedMove) return;
-  selectedMove = null;
-  sound.cancel();
-  updatePreview();
-}
-
 // ── Toggles ────────────────────────────────────────────────────────────────
 function toggleSound(): void {
   const next = !settings.sound;
@@ -3277,6 +3328,7 @@ function onKey(e: KeyboardEvent): void {
     ? (e.code === 'KeyW' ? 'w' : e.code === 'KeyA' ? 'a' : e.code === 'KeyS' ? 's' : e.code === 'KeyD' ? 'd' : e.code === 'KeyQ' ? 'q' : e.code === 'KeyE' ? 'e' : e.key)
     : e.key;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (layerDragging && (k === 'Escape' || k === 'Enter')) { e.preventDefault(); return; }
   const scene = ui.scene;
   switch (k) {
     case 'Escape':
@@ -3287,14 +3339,16 @@ function onKey(e: KeyboardEvent): void {
         renderStep1Help(true);
         break;
       }
-      if (reviewing) cancelMove();
+      if (reviewing) { if (!busy) releaseSelection(); }
       else if (phase === 'step2') handleStep2Cancel();
       else deselectPiece();
       break;
     case 'Enter': {
-      // Plain buttons keep their native Enter; on the move grid Enter means "confirm".
+      if (gs.status !== 'playing') break; // the game's own Enter works during play only
+      // Plain buttons keep their native Enter; on the move grid and the board map Enter means "confirm"
+      // (an enlarged map closes with its own 「縮小」).
       const onButton = t?.tagName === 'BUTTON' && !t.classList.contains('op-btn');
-      if (onButton) return;
+      if (onButton && !t.closest('#schematic, [data-pc-mini-slot]')) return;
       if (phase === 'step2' && selectedMove && !locked()) {
         e.preventDefault();
         void doCubeMove(selectedMove);
@@ -3422,7 +3476,7 @@ function showResult(reopen = false, stagedWin = false): void {
   const actions: ModalAction[] = [
     { label: TC.toTitle, kind: 'ghost', onClick: () => { renderTitle(); } },
     {
-      label: TC.replay, kind: 'primary', autofocus: !stagedWin,
+      label: TC.replay, kind: 'primary',
       // online: a new random opponent, or a rematch with the same one (合言葉)
       onClick: () => { if (match.mode === 'online') setTimeout(onlineAgain, 0); else startGame(); },
     },
@@ -3441,6 +3495,8 @@ function showResult(reopen = false, stagedWin = false): void {
     actions,
     aside,
     silentOpen: !reopen,
+    // no button that leaves the result is chosen for you, so an Enter pressed on opening starts nothing
+    focus: aside && !stagedWin ? '[data-act="review"]' : 'window',
     onClose: () => { resultModal = null; },
   });
   resultModal.aside?.querySelector('[data-act="review"]')?.addEventListener('click', () => { sound.click(); reviewBoard(); });
@@ -3491,7 +3547,9 @@ function showSettings(note?: string): void {
       <div class="row"><span>${S.anim}</span>${seg<AnimSpeed>('animSpeed', [['slow', S.slow], ['normal', S.normal], ['fast', S.fast]], settings.animSpeed)}</div>
       <label class="row"><span>${S.symbols}<small>${S.symbolsSub}</small></span><input type="checkbox" class="switch" data-k="showSymbols" ${settings.showSymbols ? 'checked' : ''}></label>
       <label class="row"><span>${S.hints}<small>${S.hintsSub}</small></span><input type="checkbox" class="switch" data-k="showHints" ${settings.showHints ? 'checked' : ''}></label>
-      <label class="row"><span>${S.step1Help}<small>${S.step1HelpSub}</small></span><input type="checkbox" class="switch" data-k="showStep1Help" ${(settings.showStep1Help || settings.showStep2Help) ? 'checked' : ''}></label>
+      <label class="row"><span>${S.step1Help}<small>${S.step1HelpSub}</small></span><input type="checkbox" class="switch" data-k="showStep1Help" ${settings.showStep1Help ? 'checked' : ''}></label>
+      <label class="row"><span>${S.step2Help}<small>${S.step2HelpSub}</small></span><input type="checkbox" class="switch" data-k="showStep2Help" ${settings.showStep2Help ? 'checked' : ''}></label>
+      <label class="row"><span>${S.autoScroll}<small>${S.autoScrollSub}</small></span><input type="checkbox" class="switch" data-k="autoScroll" ${settings.autoScroll ? 'checked' : ''}></label>
       <label class="row"><span>${S.explode}<small>${S.explodeSub}</small></span><input type="checkbox" class="switch" data-k="explode" ${settings.explode ? 'checked' : ''}></label>
     </section>
     <section class="set-card rules">
@@ -3505,23 +3563,16 @@ function showSettings(note?: string): void {
 
   body.querySelectorAll<HTMLInputElement>('input.switch').forEach(inp => {
     inp.addEventListener('change', () => {
-      const k = inp.dataset['k'] as 'sound' | 'showSymbols' | 'showHints' | 'showStep1Help' | 'explode';
+      const k = inp.dataset['k'] as 'sound' | 'showSymbols' | 'showHints' | 'showStep1Help' | 'showStep2Help' | 'autoScroll' | 'explode';
       if (k === 'sound' && !inp.checked) {
         settings = { ...settings, sound: false };
         saveSettings(settings);
         sound.playOffThenMute();
         if (ui) syncTopButtons();
-      } else if (k === 'showStep1Help') {
-        if (inp.checked) {
-          step1HelpHiddenMatch = false;
-          step2HelpHiddenMatch = false;
-        }
-        settings = { ...settings, showStep1Help: inp.checked, showStep2Help: inp.checked };
-        saveSettings(settings);
-        applySettings();
-        sound.unlock();
-        sound.toggle(inp.checked);
       } else {
+        // turned on again, a help window also comes back in the game that had hidden it
+        if (k === 'showStep1Help' && inp.checked) step1HelpHiddenMatch = false;
+        if (k === 'showStep2Help' && inp.checked) step2HelpHiddenMatch = false;
         setSetting(k, inp.checked);
         sound.unlock();
         sound.toggle(inp.checked);

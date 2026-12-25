@@ -22,6 +22,11 @@ export interface ModalOptions {
   className?: string;
   /** Skip the default modal-open sound (e.g. when a win/lose jingle plays instead). */
   silentOpen?: boolean;
+  /**
+   * What has the keyboard focus on opening, instead of the autofocus / primary button: the element this
+   * selector finds, or the window itself ('window'), where Enter does nothing.
+   */
+  focus?: string;
   onClose?: () => void;
 }
 
@@ -137,6 +142,8 @@ export function openModal(o: ModalOptions): ModalHandle {
   }
 
   function onKey(e: KeyboardEvent): void {
+    // a key still held down from before the window opened presses nothing in it
+    if (e.key === 'Enter' && e.repeat) { e.preventDefault(); return; }
     if (e.key === 'Escape' && closable) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -146,15 +153,17 @@ export function openModal(o: ModalOptions): ModalHandle {
     if (e.key === 'Tab') {
       const items = [...trap.querySelectorAll<HTMLElement>(FOCUSABLE)];
       if (!items.length) return;
-      const first = items[0], last = items[items.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      const first = items[0], last = items[items.length - 1], at = document.activeElement;
+      if (e.shiftKey && (at === first || at === dlg)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (at === last || at === dlg)) { e.preventDefault(); first.focus(); }
     }
   }
   document.addEventListener('keydown', onKey, true);
   // the empty space around the window(s) acts as the backdrop
   back.addEventListener('pointerdown', e => { if ((e.target === back || (side && e.target === trap)) && closable) close(); });
 
+  if (o.focus === 'window') { dlg.tabIndex = -1; focusTarget = dlg; }
+  else if (o.focus) focusTarget = trap.querySelector<HTMLElement>(o.focus) ?? focusTarget;
   const f: HTMLElement | null = focusTarget ?? dlg.querySelector<HTMLElement>(FOCUSABLE);
   setTimeout(() => f?.focus({ preventScroll: true }), 30);
 

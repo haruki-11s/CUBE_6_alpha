@@ -258,8 +258,6 @@ const ja = {
   },
 
   result: {
-    mate: '詰み',
-    notBroken: '王手を崩せず決着',
     timeout: '時間切れ',
     selfDestruct: '自爆',
     limit: (n: number | null): string => `手数上限（${n ?? '-'}手）`,
@@ -296,7 +294,9 @@ const ja = {
     slow: 'ゆっくり', normal: '標準', fast: '速い',
     symbols: '刻印表示', symbolsSub: '3Dの球に ○× を表示',
     hints: 'ヒント', hintsSub: '操作の結果予告と成立ラインを表示',
-    step1Help: '操作ヘルプ', step1HelpSub: '対局中に①配置・②キューブ操作の案内を表示',
+    step1Help: '操作ヘルプ ①', step1HelpSub: '対局中に①配置・移動の案内を表示',
+    step2Help: '操作ヘルプ ②', step2HelpSub: '対局中に②キューブ操作の案内を表示',
+    autoScroll: '自動スクロール', autoScrollSub: '操作を選ぶと「確定」の位置まで移動',
     explode: '展開表示', explodeSub: '層の間隔を広げて内側を見やすく',
     rules: '対局ルール', rulesSub: '（次の新しいゲームから適用）',
     first: '先手', firstSub: '2人で遊ぶとき',
@@ -336,7 +336,8 @@ const ja = {
     helpHideTempSub: 'この試合のみ非表示（次回から再表示）',
     helpHideForever: '今後表示しない',
     helpHideForeverSub: '次回以降も非表示（設定から再表示可）',
-    helpStep2Lead: '右パネルで<b>回転</b>（1段を90°回す）か<b>繰越</b>（層を1つずらす）を1つ選び、<b>「確定」</b>を押します。<br><small>左右の軸タブで向きを切替。確定前なら「取消」で1つ戻せます。</small>',
+    // the panel is on the right on PCs and below the board on phones (style.css shows one of the two)
+    helpStep2Lead: '<span class="if-panel-right">右パネルで</span><span class="if-panel-below">下のパネルで</span><b>回転</b>（1段を90°回す）か<b>繰越</b>（層を1つずらす）を1つ選び、<b>「確定」</b>を押します。<br><small>左右の軸タブで向きを切替。確定前なら「取消」で1つ戻せます。</small>',
     cubeTitle: 'キューブ操作',
     gridAria: 'キューブ操作の選択',
     axis: (a: string): string => `${a}軸`,
