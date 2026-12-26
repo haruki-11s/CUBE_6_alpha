@@ -1,6 +1,7 @@
 import type { CubeMove, GameState, GameStatus, Player, Step1Action } from './types';
 import type { CpuLevel } from './ai';
 import { parseClock, type ClockInfo } from './clock';
+import { completedLines, winnerOf } from './game';
 
 export type SavedPhase = 'step1' | 'step1-move-from' | 'step2';
 
@@ -130,13 +131,26 @@ export function parseMatch(v: unknown): MatchInfo | null {
   return null;
 }
 
+/**
+ * A finished game is in the save only when the page was closed before its result was shown. It has to be over for a
+ * reason that can be seen: a line of the winner's, the move limit, or a clock.
+ */
+function showsItsEnd(gs: GameState, match: MatchInfo): boolean {
+  const winner = winnerOf(gs);
+  if (!winner) return gs.winReason === 'turnLimit';
+  if (gs.winReason === 'timeout') return match.mode === 'cpu' && match.clock !== null;
+  return (gs.winReason === 'mate' || gs.winReason === 'notBroken' || gs.winReason === 'selfDestruct')
+    && completedLines(gs.board, winner).length > 0;
+}
+
 /** Validates (and migrates) raw JSON from localStorage. Returns null if unusable. */
 export function parseSave(raw: unknown): SaveData | null {
   if (!isObj(raw)) return null;
   const legacy = raw.v === undefined;
   const snap = parseSnapshot(raw, legacy);
   const match = parseMatch(raw.match);
-  if (!snap || !match || snap.gameState.status !== 'playing') return null;
+  if (!snap || !match) return null;
+  if (snap.gameState.status !== 'playing' && !showsItsEnd(snap.gameState, match)) return null;
   const history = !legacy && Array.isArray(raw.history)
     ? raw.history.map(h => parseSnapshot(h, false)).filter((s): s is Snapshot => s !== null)
     : [];

@@ -27,7 +27,7 @@ const ja = {
     soonTag: 'COMING SOON',
     resume: '続きから',
     resumeCpu: (lv: string, ply: number): string => `VS ${lv}・${ply}手目`,
-    resumeTwo: (symbol: string, ply: number): string => `2人で遊ぶ・${symbol}の番・${ply}手目`,
+    resumeTwo: (symbol: string | null, ply: number): string => `2人で遊ぶ・${symbol ? `${symbol}の番・` : ''}${ply}手目`,
     rules: 'ルール説明',
     back: '戻る',
     foot: (version: string): string => `alpha ver.${version} ・ 3×3×3 / 49ライン`,

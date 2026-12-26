@@ -1,11 +1,12 @@
 // The game on screen and its save on this device (src/ui/play/saved.ts), as the steps of a turn go by.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { allCubeMoves, applyFullTurn, applyStep1Move, applyStep1Place, initialGameState, legalMoves, legalPlacements } from '../src/core/game';
+import { allCubeMoves, applyFullTurn, initialGameState, legalMoves, legalPlacements } from '../src/core/game';
+import { toIndex } from '../src/core/board';
 import type { SaveData } from '../src/core/save';
-import type { CubeMove, GameState, Step1Action } from '../src/core/types';
+import type { CubeMove, GameState, Mark, Step1Action } from '../src/core/types';
 import { persist, readSave } from '../src/ui/play/saved';
 import {
-  addToLog, gs, history, logStep1, pushHistory, putGame, setMatch, snapshot, toNextTurn, toStep2,
+  gs, history, playCubeMove, playStep1, pushHistory, putGame, setMatch, snapshot, stepShown,
 } from '../src/ui/play/session';
 
 const KEY = 'cube6-save';
@@ -35,28 +36,31 @@ function quietTurn(s: GameState): { step1: Step1Action; cube: CubeMove } {
   throw new Error('every turn ends the game');
 }
 
-/** Step ①, as on the screen once its animation is over. */
-function step1(a: Step1Action): void {
+/** A step from the click on: it is played and saved, then its animation runs. */
+function start(step: Step1Action | CubeMove): void {
   pushHistory();
-  const next = a.kind === 'place' ? applyStep1Place(gs, a.index) : applyStep1Move(gs, a.from, a.to);
-  logStep1(a);
-  toStep2(next, a.kind === 'place' ? a.index : a.to);
+  if (step.kind === 'place' || step.kind === 'move') playStep1(step);
+  else playCubeMove(step);
   persist();
 }
 
-/** The cube move of a turn that does not end the game. */
-function cubeMove(before: GameState, a: Step1Action, move: CubeMove): void {
-  pushHistory();
-  addToLog({ cube: move });
-  toNextTurn(applyFullTurn(before, a, move), move);
+/** The animation is over: the screen is drawn again and the game saved. */
+function shown(): void {
+  stepShown();
   persist();
+}
+
+function step1(a: Step1Action): void {
+  start(a);
+  shown();
 }
 
 function play(turns: number): void {
   for (let i = 0; i < turns; i++) {
-    const before = gs, turn = quietTurn(gs);
+    const turn = quietTurn(gs);
     step1(turn.step1);
-    cubeMove(before, turn.step1, turn.cube);
+    start(turn.cube);
+    shown();
   }
 }
 
@@ -89,5 +93,73 @@ describe('the saved game', () => {
     step1(quietTurn(gs).step1);
     expect(raw().history.length).toBeLessThanOrEqual(4);
     expect(last(raw().history)?.phase).toBe('step1');
+  });
+});
+
+describe('the page closed while a step is being shown', () => {
+  /** The page is opened again: only what was saved is left. Closing it saves once more. */
+  const reopen = (): SaveData => {
+    persist();
+    const save = readSave();
+    if (!save) throw new Error('nothing was saved');
+    return save;
+  };
+
+  it('step ① is saved as made, and 取消 still goes back to the position before it', () => {
+    play(2);
+    const before = snapshot(), turn = quietTurn(gs);
+    start(turn.step1);
+    const closed = reopen();
+    expect(closed).toMatchObject({ phase: 'step2', selectedFrom: null, lastMoved: (turn.step1 as { index: number }).index });
+    expect(closed.log).toHaveLength(3);
+    expect(last(closed.log)).toMatchObject({ ply: 3, step1: turn.step1, cube: null });
+    expect(last(closed.history)).toEqual(before);
+    // the same as if it had been shown to the end
+    shown();
+    expect({ ...reopen(), elapsed: 0 }).toEqual({ ...closed, elapsed: 0 });
+  });
+
+  it('a cube move is saved as made: it is the next player’s turn', () => {
+    play(2);
+    const before = gs, turn = quietTurn(gs);
+    step1(turn.step1);
+    start(turn.cube);
+    const closed = reopen();
+    expect(closed.gameState).toEqual(applyFullTurn(before, turn.step1, turn.cube));
+    expect(closed.phase).toBe('step1');
+    expect(closed.log).toHaveLength(3);
+    expect(last(closed.log)).toMatchObject({ ply: 3, cube: turn.cube });
+    shown();
+    expect({ ...reopen(), elapsed: 0 }).toEqual({ ...closed, elapsed: 0 });
+  });
+
+  it('moving a piece is saved in the same way', () => {
+    play(12);
+    const turn = quietTurn(gs), move = turn.step1 as { kind: 'move'; from: number; to: number };
+    expect(move.kind).toBe('move');
+    const mover = gs.current;
+    start(move);
+    const closed = reopen();
+    expect(closed.gameState.board[move.from]).toBeNull();
+    expect(closed.gameState.board[move.to]).toBe(mover);
+    expect(closed).toMatchObject({ phase: 'step2', lastMoved: move.to });
+    expect(closed.log).toHaveLength(13);
+  });
+
+  it('the move that decides the game is saved with its result, which stays until it has been shown', () => {
+    // 〇 completes the middle column, which no cube move breaks once the layer on top has turned: 詰み
+    const board: Mark[] = Array<Mark>(27).fill(null);
+    for (const [x, y, z] of [[1, 0, 1], [1, 1, 1]]) board[toIndex(x, y, z)] = 'O';
+    for (const [x, y, z] of [[0, 0, 0], [2, 2, 0]]) board[toIndex(x, y, z)] = 'X';
+    putGame({ gameState: { ...initialGameState(), board, current: 'O', hand: { O: 4, X: 4 }, ply: 4 } });
+    step1({ kind: 'place', index: toIndex(1, 2, 1) });
+    start({ kind: 'rotate', axis: 'Y', layer: 2, dir: 'CW' });
+    expect(gs.status).toBe('playing'); // it is still being shown
+    const closed = reopen();
+    expect(closed.gameState).toMatchObject({ status: 'win:O', winReason: 'mate', ply: 5, current: 'X' });
+    expect(last(closed.log)).toMatchObject({ cube: { kind: 'rotate', axis: 'Y' }, result: 'win:O' });
+    shown();
+    expect(gs.status).toBe('win:O');
+    expect(readSave()).toEqual(closed);
   });
 });

@@ -84,7 +84,7 @@ function confirmResetRecordsStep2(): void {
 }
 
 export function requestNewGame(m: MatchInfo): void {
-  if (readSave()) {
+  if (readSave()?.gameState.status === 'playing') {
     const N = t().newGame;
     openModal({
       title: N.title, subtitle: N.tag,

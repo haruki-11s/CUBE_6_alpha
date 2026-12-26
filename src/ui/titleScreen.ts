@@ -1,6 +1,7 @@
 // The title screen: the menu, the language list, and the game that plays itself behind them.
 import { Scene3D } from './scene3d';
 import { allCubeMoves, applyCubeMove } from '../core/game';
+import type { SaveData } from '../core/save';
 import type { Mark, Player } from '../core/types';
 import { sound } from './sound';
 import { wait } from './tween';
@@ -122,10 +123,7 @@ function renderTitleMenu(quick: boolean): void {
   let html: string;
   if (titleView === 'main') {
     const save = readSave();
-    const resumeInfo = !save ? ''
-      : save.match.mode === 'cpu'
-        ? T.resumeCpu(levelLabel(save.match.level), save.gameState.ply + 1)
-        : T.resumeTwo(PLAYER_COLORS[save.gameState.current].symbol, save.gameState.ply + 1);
+    const resumeInfo = save ? resumeLabel(save) : '';
     html = (save ? btn('resume', 'resume', T.resume, resumeInfo, 'resume') : '')
       + btn('local', 'device', T.local, '', 'primary')
       + btn('online', 'globe', T.online, '')
@@ -166,6 +164,16 @@ function renderTitleMenu(quick: boolean): void {
       else if (act === 'rules') showRules();
     });
   });
+}
+
+/** Beside 続きから: who plays, and which turn it is (or was, if the game is over and only its result is still to be shown). */
+function resumeLabel({ gameState: s, match }: SaveData): string {
+  const T = t().title;
+  const over = s.status !== 'playing';
+  const ply = over && s.winReason !== 'timeout' ? s.ply : s.ply + 1;
+  return match.mode === 'cpu'
+    ? T.resumeCpu(levelLabel(match.level), ply)
+    : T.resumeTwo(over ? null : PLAYER_COLORS[s.current].symbol, ply);
 }
 
 /** Switches the menu list; focus moves into the new list, or back to the button that opened it. */

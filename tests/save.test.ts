@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { parseSave, isGameState, type SaveData } from '../src/core/save';
 import { initialGameState } from '../src/core/board';
 import { applyStep1Place } from '../src/core/rules';
-import type { GameState } from '../src/core/types';
+import { completedLines } from '../src/core/lines';
+import type { GameState, Mark } from '../src/core/types';
 
 function sample(): SaveData {
   const gs = applyStep1Place(initialGameState(), 4);
@@ -45,6 +46,28 @@ describe('parseSave', () => {
     const data = sample();
     data.gameState = { ...data.gameState, status: 'win:O', winReason: 'mate' };
     expect(parseSave(JSON.parse(JSON.stringify(data)))).toBeNull();
+  });
+
+  it('reads a finished game whose result was not shown yet, if it can be seen why it is over', () => {
+    const data = sample();
+    const cells = (...at: number[]): Mark[] => Array.from({ length: 27 }, (_, i) => (at.includes(i) ? 'O' : null));
+    const line = { ...data.gameState, board: cells(0, 1, 2), hand: { O: 3, X: 6 } };
+    const over = (gs: Partial<GameState>, match: unknown = data.match): SaveData | null =>
+      parseSave(JSON.parse(JSON.stringify({ ...data, phase: 'step1', gameState: { ...line, ...gs }, match })));
+    expect(completedLines(line.board, 'O')).toHaveLength(1);
+    for (const winReason of ['mate', 'notBroken', 'selfDestruct'] as const) {
+      expect(over({ status: 'win:O', winReason })?.gameState).toMatchObject({ status: 'win:O', winReason });
+      expect(over({ status: 'win:X', winReason }), 'a line, but not of the winner’s').toBeNull();
+      expect(over({ status: 'draw', winReason })).toBeNull();
+    }
+    expect(over({ status: 'draw', winReason: 'turnLimit' })?.gameState.status).toBe('draw');
+    expect(over({ status: 'win:O', winReason: 'turnLimit' })).toBeNull();
+    // time runs out only in games with a clock, 降参 and lost connections are only online
+    expect(over({ status: 'win:X', winReason: 'timeout' })?.gameState.winReason).toBe('timeout');
+    expect(over({ status: 'win:X', winReason: 'timeout' }, { mode: 'local', undos: 0 })).toBeNull();
+    expect(over({ status: 'win:O', winReason: 'resign' })).toBeNull();
+    expect(over({ status: 'win:O', winReason: 'disconnect' })).toBeNull();
+    expect(over({ status: 'win:O' })).toBeNull();
   });
 
   it('drops invalid history / log entries but keeps the game', () => {

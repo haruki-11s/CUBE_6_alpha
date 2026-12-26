@@ -9,7 +9,7 @@ import { closeModals } from '../modal';
 import { pause, wait } from '../tween';
 import { t } from '../i18n';
 import { other } from '../theme';
-import { recordResult, type GameResult } from '../cpuProfile';
+import { recordResult, unlockedByWin, type GameResult } from '../cpuProfile';
 import { MATE_REVIEW_MS } from '../../core/online';
 import {
   clockOff, clockOn, gameClock, resetPlayTime, setTcAnnounced, setTcByoShown, tcAnnounced, tcByoShown, tcPause,
@@ -22,7 +22,7 @@ import { closeResult, justUnlocked, resultModal, revealResult, setJustUnlocked, 
 import {
   attachLink, earlyState, netFinal, onlineTick, queueNet, resetRoom, setEarlyState, waitForOpponentReview,
 } from './room';
-import { clearSave, persist, readSave } from './saved';
+import { clearSave, persist, readSave, saveGame } from './saved';
 import { draw, renderClocks, renderGame, setBusy, showWinLines, ui } from './screen';
 import {
   busy, canPlayOn, endReview, gs, match, mySide, nextLevelOf, putGame, reopenGame, resultText, setCpuActing,
@@ -30,8 +30,20 @@ import {
 } from './session';
 import { setSetting } from '../prefs';
 
-/** The finished game's result as counted in the records (reverted by 待った). */
+/** The finished game's result as counted in the records (reverted by 誤審の訂正). */
 let recorded: { level: CpuLevel; result: GameResult } | null = null;
+
+/**
+ * A game against the CPU is decided: its result goes into the records, once, and as soon as the deciding move is played.
+ * `before`: it was counted before the page was closed.
+ */
+export function countResult(over: GameState, before = false): void {
+  if (match.mode !== 'cpu' || recorded) return;
+  const { level, undos } = match;
+  const result: GameResult = over.status === 'draw' ? 'd' : over.status === `win:${match.human}` ? 'w' : 'l';
+  recorded = { level, result };
+  setJustUnlocked(before ? unlockedByWin(level, result, undos) : recordResult(level, result, { undos }));
+}
 
 /** After every change: the screen is drawn again, the game is saved, and the CPU starts if it is to move. */
 export function refresh(): void {
@@ -94,6 +106,11 @@ export function resumeGame(): void {
   putGame(s);
   resetMatch(s.elapsed);
   if (!renderGame()) return;
+  if (gs.status !== 'playing') { // the page was closed before the result was shown
+    countResult(gs, true);
+    void finishGame();
+    return;
+  }
   clockOn();
   tcStart();
   setTimeout(() => announceTurn(), 250);
@@ -164,7 +181,8 @@ export async function finishGame(): Promise<void> {
   setCpuActing(false);
   clockOff();
   tcPause();
-  if (match.mode !== 'online') clearSave();
+  countResult(gs);
+  saveGame(); // (kept until the result is shown)
   const me = mySide();
   // online, the player who was mated has 30 s to check the board (and may challenge the call)
   setReviewUntil(match.mode === 'online' && gs.winReason === 'mate' && gs.current === me ? performance.now() + MATE_REVIEW_MS : 0);
@@ -173,11 +191,6 @@ export async function finishGame(): Promise<void> {
   showWinLines();
   // against the CPU or online the jingle is from your side: the other side's win sounds like a loss
   const happy = me === null || gs.status === `win:${me}`;
-  if (match.mode === 'cpu') {
-    const result: GameResult = gs.status === 'draw' ? 'd' : happy ? 'w' : 'l';
-    setJustUnlocked(recordResult(match.level, result, { undos: match.undos }));
-    recorded = { level: match.level, result };
-  }
   const waitForOnlineReview = match.mode === 'online' && gs.winReason === 'mate' && happy && !netFinal;
   const stagedResult = gs.status !== 'draw' && !waitForOnlineReview;
   speak(`${resultText(gs).title} ${resultText(gs).reason}`);
