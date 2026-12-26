@@ -151,8 +151,6 @@ let netQueue: NetEvent[] = [];
 let netBusy = false;
 /** The room's game arrived while the match was being announced (before the game screen). */
 let earlyState: GameSnapshot | null = null;
-/** Your opponent's move is being shown: doCubeMove must not send it back to the room. */
-let applyingRemote = false;
 /** The room has said the result is final. */
 let netFinal = false;
 /** You mated your opponent and wait while they check the board: how that ended. */
@@ -211,6 +209,56 @@ function readSave(): SaveData | null {
 
 function clearSave(): void {
   try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
+}
+
+// ── Putting a game on the screen, and ending it ────────────────────────────
+/** Shows a game as it stands: a new one, a saved one, the room's. No cube move is chosen in it yet. */
+function putGame(g: {
+  gameState: GameState; phase?: Phase; selectedFrom?: number | null; lastMoved?: number | null; log?: LogEntry[]; history?: Snapshot[];
+}): void {
+  gs = g.gameState;
+  phase = g.phase ?? 'step1';
+  selectedFrom = g.selectedFrom ?? null;
+  lastMoved = g.lastMoved ?? null;
+  log = g.log ?? [];
+  history = g.history ?? [];
+  selectedMove = null;
+  hoverMove = null;
+  padSelectedSlice = null;
+}
+
+/** Everything that belongs to one match only starts afresh. `played`: its play time so far. */
+function resetMatch(played = 0): void {
+  elapsed = played;
+  clockRunning = false;
+  recorded = null;
+  justUnlocked = false;
+  reviewing = false;
+  // the help windows closed for one match come back in the next
+  step1HelpHiddenMatch = false;
+  step2HelpHiddenMatch = false;
+  stepHelpMenuOpen = false;
+  lastHelpRenderKey = '';
+  // online
+  reviewUntil = 0;
+  oppDropUntil = 0;
+  selfDropUntil = 0;
+  netQueue = [];
+  netFinal = false;
+  reviewWait = null;
+  rematchWait = null;
+  oppLeft = false;
+  oppWantsRematch = false;
+}
+
+/** The game ends without a move: time, 降参 or a lost connection. */
+function endNow(status: GameState['status'], winReason: GameState['winReason']): void {
+  gs = { ...gs, status, winReason };
+  if (phase === 'step1-move-from') phase = 'step1';
+  selectedFrom = null;
+  selectedMove = null;
+  hoverMove = null;
+  void finishGame();
 }
 
 // ── Clock (active play time only) ──────────────────────────────────────────
@@ -321,12 +369,7 @@ function timeOut(p: Player): void {
   tcPause();
   const c = gameClock();
   if (c) { c.left[p] = 0; c.used = 0; }
-  gs = { ...gs, status: `win:${other(p)}`, winReason: 'timeout' };
-  if (phase === 'step1-move-from') phase = 'step1';
-  selectedFrom = null;
-  selectedMove = null;
-  hoverMove = null;
-  void finishGame();
+  endNow(`win:${other(p)}`, 'timeout');
 }
 
 // ── Settings ───────────────────────────────────────────────────────────────
@@ -1094,12 +1137,7 @@ function endOnline(loser: Player | null, reason: 'resign' | 'disconnect' | 'time
   oppDropUntil = 0;
   selfDropUntil = 0;
   renderNetState();
-  gs = { ...gs, status: loser ? `win:${other(loser)}` : 'draw', winReason: reason };
-  if (phase === 'step1-move-from') phase = 'step1';
-  selectedFrom = null;
-  selectedMove = null;
-  hoverMove = null;
-  void finishGame();
+  endNow(loser ? `win:${other(loser)}` : 'draw', reason);
 }
 
 /** A connection dropped (or came back). The clocks keep running; 60 s without it loses the game. */
@@ -1304,56 +1342,24 @@ async function applyServerTurn(tm: TurnMsg, at: number): Promise<void> {
   syncClock(tm.clock, at);
 }
 
-/** Your opponent's turn, shown at a readable pace: point at the cell (or lift the piece) → place / move → the cube move. */
+/** A turn that comes from the room (your opponent's), shown and played. */
 async function showRemoteTurn(tm: Turn): Promise<void> {
   const u = ui;
   if (!u) return;
-  cpuActing = true;
-  selectedMove = null;
-  hoverMove = null;
-  refresh();
   const alive = (): boolean => ui === u && match.mode === 'online';
-  const say = (desc: string): string => t().hud.liveOpp(desc);
-  const a = tm.step1;
-  if (a.kind === 'place') {
-    u.scene.setHover(a.index, gs.current);
-    u.schematic.setHover(a.index);
-    await wait(300);
-    if (!alive()) return;
-    u.scene.setHover(null, null);
-    u.schematic.setHover(null);
-    u.live.textContent = say(describeStep1(a, getLang()));
-    await doPlace(a.index);
-  } else {
-    u.scene.setSelected(a.from);
-    sound.select();
-    await wait(380);
-    if (!alive()) return;
-    u.live.textContent = say(describeStep1(a, getLang()));
-    await doMove(a.from, a.to);
+  beginOppTurn();
+  if (!await showOppTurn(u, tm.step1, tm.cube, ONLINE_PACE, t().hud.liveOpp, alive)) {
+    if (alive()) cpuActing = false; // the game is over
+    return;
   }
-  if (!alive()) return;
-  if (gs.status !== 'playing') { cpuActing = false; return; }
-  selectedMove = tm.cube;
-  sound.preview();
-  updatePreview();
-  u.live.textContent = say(describeMove(tm.cube, getLang()));
-  await wait(700);
-  if (!alive()) return;
   cpuActing = false;
-  applyingRemote = true;
-  try {
-    await doCubeMove(tm.cube);
-  } finally {
-    applyingRemote = false;
-  }
+  await doCubeMove(tm.cube, true);
 }
 
 /** After 詰み the game goes on with the mated player to move (誤審の訂正). */
 function resumeAfterMate(): void {
   if (!ui) return;
-  resultModal?.close(true);
-  resultModal = null;
+  closeResult();
   reviewing = false;
   reviewUntil = 0;
   if (recorded) { // the result is counted when that turn ends
@@ -1486,16 +1492,8 @@ function rebuildFrom(s: GameSnapshot): void {
     delete state.winReason;
   }
   cancelCpu();
-  resultModal?.close(true);
-  resultModal = null;
-  gs = state;
-  log = entries;
-  history = [];
-  phase = 'step1';
-  selectedFrom = null;
-  selectedMove = null;
-  hoverMove = null;
-  lastMoved = null;
+  closeResult();
+  putGame({ gameState: state, log: entries });
   reviewing = false;
   ui.scene.clearWin();
   refresh();
@@ -1597,14 +1595,7 @@ function devHooks(): void {
       if (!s || !ui || match.mode !== 'online' || busy || !room) return false;
       room.debugLoad(s.gameState);
       cancelCpu();
-      gs = s.gameState;
-      phase = s.phase;
-      selectedFrom = s.selectedFrom;
-      lastMoved = s.lastMoved;
-      log = s.log;
-      history = [];
-      selectedMove = null;
-      hoverMove = null;
+      putGame({ ...s, history: [] });
       refresh();
       return true;
     },
@@ -1769,30 +1760,8 @@ function startGame(m: GameMatch = match): void {
     first = settings.firstPlayer === 'random' ? (Math.random() < 0.5 ? 'O' : 'X') : settings.firstPlayer;
   }
   // online games share one rule set, so this device's move limit does not apply
-  gs = { ...initialGameState(), current: first, settings: { turnLimit: match.mode === 'online' ? null : settings.turnLimit } };
-  phase = 'step1';
-  selectedFrom = null;
-  lastMoved = null;
-  log = [];
-  history = [];
-  elapsed = 0;
-  clockRunning = false;
-  recorded = null;
-  justUnlocked = false;
-  reviewing = false;
-  reviewUntil = 0;
-  oppDropUntil = 0;
-  selfDropUntil = 0;
-  netQueue = [];
-  netFinal = false;
-  reviewWait = null;
-  rematchWait = null;
-  oppLeft = false;
-  oppWantsRematch = false;
-  step1HelpHiddenMatch = false;
-  step2HelpHiddenMatch = false;
-  stepHelpMenuOpen = false;
-  lastHelpRenderKey = '';
+  putGame({ gameState: { ...initialGameState(), current: first, settings: { turnLimit: match.mode === 'online' ? null : settings.turnLimit } } });
+  resetMatch();
   if (match.mode !== 'online') clearSave();
   if (!renderGame(match.mode !== 'online')) return;
   const u = ui;
@@ -1842,22 +1811,9 @@ function resumeGame(): void {
   tcPause();
   const s = readSave();
   if (!s) { startGame({ mode: 'local', undos: 0 }); return; }
-  gs = s.gameState;
-  phase = s.phase;
-  selectedFrom = s.selectedFrom;
-  lastMoved = s.lastMoved;
-  log = s.log;
-  history = s.history;
-  elapsed = s.elapsed;
   match = s.match;
-  recorded = null;
-  justUnlocked = false;
-  reviewing = false;
-  clockRunning = false;
-  step1HelpHiddenMatch = false;
-  step2HelpHiddenMatch = false;
-  stepHelpMenuOpen = false;
-  lastHelpRenderKey = '';
+  putGame(s);
+  resetMatch(s.elapsed);
   if (!renderGame()) return;
   clockOn();
   tcStart();
@@ -2098,8 +2054,7 @@ function teardownGame(): void {
   clockOff();
   tcPause();
   persist();
-  resultModal?.close(true);
-  resultModal = null;
+  closeResult();
   ui.topRO.disconnect();
   ui.scene.dispose();
   ui = null;
@@ -2872,7 +2827,8 @@ function noteOwnLine(mark: Player): void {
   toast(isMate(gs.board, mark) ? t().toast.unbreakable : t().toast.ownLine);
 }
 
-async function doCubeMove(move: CubeMove): Promise<void> {
+/** `fromRoom`: the move came from the online room, so it is not sent there again. */
+async function doCubeMove(move: CubeMove, fromRoom = false): Promise<void> {
   const u = ui;
   if (!u || busy || phase !== 'step2' || gs.status !== 'playing') return;
   if (!legalCubeMoves(gs).some(m => movesEqual(m, move))) { sound.invalid(); return; }
@@ -2893,7 +2849,7 @@ async function doCubeMove(move: CubeMove): Promise<void> {
   const lastEntry = log[log.length - 1];
   if (lastEntry && lastEntry.cube === null) log = [...log.slice(0, -1), { ...lastEntry, cube: move }];
   // online: your turn goes to the room at once (your opponent's, being shown, came from it)
-  if (match.mode === 'online' && !applyingRemote && mover === match.found.me && lastEntry) {
+  if (match.mode === 'online' && !fromRoom && mover === match.found.me && lastEntry) {
     match.link.turn(plyBefore, { step1: lastEntry.step1, cube: move });
   }
 
@@ -3005,8 +2961,7 @@ async function finishGame(): Promise<void> {
  */
 function reviewBoard(): void {
   if (!ui || busy || !canPlayOn()) return;
-  resultModal?.close(true);
-  resultModal = null;
+  closeResult();
   reviewing = true;
   selectedMove = null;
   hoverMove = null;
@@ -3067,8 +3022,7 @@ function cancelStep1(): void {
   const snap = history[history.length - 1];
   if (!snap || snap.gameState.ply !== gs.ply || snap.gameState.current !== gs.current) return;
   const kind = log[log.length - 1]?.step1.kind === 'move' ? 'move' : 'place';
-  history = history.slice(0, -1);
-  restore(snap);
+  putGame({ ...snap, history: history.slice(0, -1) });
   // a move starts over from choosing the piece, not with it still lifted
   if (snap.phase === 'step1-move-from') { phase = 'step1'; selectedFrom = null; }
   sound.undo();
@@ -3076,21 +3030,54 @@ function cancelStep1(): void {
   refresh();
 }
 
-function restore(snap: Snapshot): void {
-  if (!ui) return;
-  const wasOver = gs.status !== 'playing';
-  gs = snap.gameState;
-  phase = snap.phase;
-  selectedFrom = snap.selectedFrom;
-  lastMoved = snap.lastMoved;
-  log = snap.log;
+// ── The other side's turn ──────────────────────────────────────────────────
+/** How long each step of it stays on screen: its cell pointed at, its piece lifted, its cube move shown. */
+interface Pace { place: number; lift: number; cube: number }
+const CPU_PACE: Pace = { place: 380, lift: 520, cube: 1050 };
+const ONLINE_PACE: Pace = { place: 300, lift: 380, cube: 700 };
+
+/** From here on the human can only watch. */
+function beginOppTurn(): void {
+  cpuActing = true;
   selectedMove = null;
   hoverMove = null;
-  padSelectedSlice = null;
-  resultModal?.close(true);
-  resultModal = null;
-  ui.scene.clearWin();
-  if (wasOver) clockOn();
+  refresh();
+}
+
+/**
+ * Shows a turn of the CPU or of the online opponent at a readable pace: point at the cell (or lift the piece) →
+ * place / move → show the chosen cube move, which the caller then plays. `step1` is null if it is on the board already.
+ * False: the turn goes no further (the game was left, or it is over).
+ */
+async function showOppTurn(
+  u: GameUI, step1: Step1Action | null, cube: CubeMove, pace: Pace, say: (desc: string) => string, alive: () => boolean,
+): Promise<boolean> {
+  if (step1) {
+    if (step1.kind === 'place') {
+      u.scene.setHover(step1.index, gs.current);
+      u.schematic.setHover(step1.index);
+      await wait(pace.place);
+      if (!alive()) return false;
+      u.scene.setHover(null, null);
+      u.schematic.setHover(null);
+      u.live.textContent = say(describeStep1(step1, getLang()));
+      await doPlace(step1.index);
+    } else {
+      u.scene.setSelected(step1.from);
+      sound.select();
+      await wait(pace.lift);
+      if (!alive()) return false;
+      u.live.textContent = say(describeStep1(step1, getLang()));
+      await doMove(step1.from, step1.to);
+    }
+    if (!alive() || gs.status !== 'playing') return false; // e.g. the clock ran out meanwhile
+  }
+  selectedMove = cube;
+  sound.preview();
+  updatePreview();
+  u.live.textContent = say(describeMove(cube, getLang()));
+  await wait(pace.cube);
+  return alive();
 }
 
 // ── CPU turn ───────────────────────────────────────────────────────────────
@@ -3131,10 +3118,7 @@ async function untilNoModal(alive: () => boolean): Promise<void> {
   if (alive()) tcStart();
 }
 
-/**
- * The CPU's turn, shown at a readable pace: think → point at its cell (or
- * lift its piece) → place / move → show the chosen cube move → play it.
- */
+/** The CPU's turn: think → show the turn → play its cube move. */
 async function runCpuTurn(): Promise<void> {
   const u = ui, client = cpu;
   if (!u || !client || cpuActing || busy || !isOppTurn() || match.mode !== 'cpu') return;
@@ -3143,10 +3127,7 @@ async function runCpuTurn(): Promise<void> {
   const alive = (): boolean => token === cpuToken && ui === u;
   /** The CPU waits for your dialogs. */
   const hold = (): Promise<void> => untilNoModal(alive);
-  cpuActing = true;
-  selectedMove = null;
-  hoverMove = null;
-  refresh();
+  beginOppTurn();
 
   const step1Done = phase === 'step2';
   const [decision] = await Promise.all([
@@ -3157,42 +3138,11 @@ async function runCpuTurn(): Promise<void> {
   if (!decision) { cpuActing = false; refresh(); return; }
   await hold();
   if (!alive()) return;
-  const say = (desc: string): string => t().hud.liveCpu(desc);
-
-  const me = gs.current;
-  if (!step1Done && decision.step1) {
-    const a = decision.step1;
-    if (a.kind === 'place') {
-      u.scene.setHover(a.index, me);
-      u.schematic.setHover(a.index);
-      await wait(380);
-      if (!alive()) return;
-      u.scene.setHover(null, null);
-      u.schematic.setHover(null);
-      u.live.textContent = say(describeStep1(a, getLang()));
-      await doPlace(a.index);
-    } else {
-      u.scene.setSelected(a.from);
-      sound.select();
-      await wait(520);
-      if (!alive()) return;
-      u.live.textContent = say(describeStep1(a, getLang()));
-      await doMove(a.from, a.to);
-    }
-    if (!alive() || gs.status !== 'playing') return; // e.g. the clock ran out meanwhile
-  }
-
-  const cube = decision.cube;
-  selectedMove = cube;
-  sound.preview();
-  updatePreview();
-  u.live.textContent = say(describeMove(cube, getLang()));
-  await wait(1050);
-  if (!alive()) return;
+  if (!await showOppTurn(u, step1Done ? null : decision.step1, decision.cube, CPU_PACE, t().hud.liveCpu, alive)) return;
   await hold();
   if (!alive()) return;
   cpuActing = false;
-  await doCubeMove(cube);
+  await doCubeMove(decision.cube);
 }
 
 // ── Controls panel events ──────────────────────────────────────────────────
@@ -3468,6 +3418,11 @@ function showResult(reopen = false, stagedWin = false): void {
     sound.secret(0.5);
     justUnlocked = false;
   }
+}
+
+function closeResult(): void {
+  resultModal?.close(true);
+  resultModal = null;
 }
 
 function confirmQuit(): void {
