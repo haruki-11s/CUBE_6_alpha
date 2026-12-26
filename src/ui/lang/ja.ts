@@ -149,7 +149,6 @@ const ja = {
   records: {
     title: '戦績', tag: 'RECORDS',
     win: '勝', loss: '敗', draw: '分', rate: '勝率', total: '合計',
-    locked: '未解放（Lv.5に勝つと解放）',
     note: 'CPU対戦の成績です（このブラウザに保存されています）。',
     reset: '戦績をリセット',
     resetTitle: '戦績のリセット',
@@ -178,7 +177,6 @@ const ja = {
   cpuSetup: {
     title: '対CPU', tag: 'VS CPU',
     strength: '強さ', strengthAria: 'CPUの強さ',
-    hiddenHint: 'Lv.6（隠しレベル）：Lv.5に勝つと解放されます。',
     order: '手番', orderAria: 'あなたの手番',
     first: '先手', second: '後手',
     sides: 'あなたは <b class="o-txt">〇（青）</b>、CPU は <b class="x-txt">×（赤）</b>。',

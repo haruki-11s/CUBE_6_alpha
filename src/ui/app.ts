@@ -571,17 +571,11 @@ function showOnline(name: string): void {
 function showRecords(note?: string): void {
   const R = t().records;
   const prog = loadProgress();
-  const levels: CpuLevel[] = [...NORMAL_LEVELS, HIDDEN_LEVEL];
+  const levels: CpuLevel[] = prog.unlocked ? [...NORMAL_LEVELS, HIDDEN_LEVEL] : [...NORMAL_LEVELS];
   const rate = (w: number, n: number): string => (n ? `${Math.round((w / n) * 100)}%` : '—');
   let tw = 0, tl = 0, td = 0;
   const rows = levels.map(l => {
-    const locked = l === HIDDEN_LEVEL && !prog.unlocked;
     const bars = Array.from({ length: 6 }, (_, i) => `<i class="${i < l ? 'on' : ''}"></i>`).join('');
-    if (locked) {
-      return `<tr class="secret locked">
-        <th scope="row"><span class="rec-lv"><span class="lv-num">${icon('lock')}Lv.${l}</span><span class="lv-meter" aria-hidden="true">${bars}</span></span></th>
-        <td colspan="4" class="rec-locked">${R.locked}</td></tr>`;
-    }
     const r = prog.records[l];
     tw += r.w; tl += r.l; td += r.d;
     return `<tr class="${l === HIDDEN_LEVEL ? 'secret' : ''}">
@@ -1700,19 +1694,14 @@ function requestNewGame(m: MatchInfo): void {
 function openCpuSetup(): void {
   const S = t().cpuSetup;
   const prog = loadProgress();
-  const unlockedLevels: CpuLevel[] = prog.unlocked ? [...NORMAL_LEVELS, HIDDEN_LEVEL] : [...NORMAL_LEVELS];
-  const allLevels: CpuLevel[] = [...NORMAL_LEVELS, HIDDEN_LEVEL];
-  let level: CpuLevel = unlockedLevels.includes(settings.cpuLevel) ? settings.cpuLevel : 1;
+  // The grid has six places. Until the hidden level is unlocked, the one next to Lv.5 stays empty:
+  // that gap and the six-part bar are the only hints, so nothing here may name the level.
+  const levels: CpuLevel[] = prog.unlocked ? [...NORMAL_LEVELS, HIDDEN_LEVEL] : [...NORMAL_LEVELS];
+  let level: CpuLevel = levels.includes(settings.cpuLevel) ? settings.cpuLevel : 1;
   let order: CpuOrder = settings.cpuOrder;
   let clockSel: ClockPreset = settings.cpuClock;
   const card = (l: CpuLevel): string => {
-    const isLocked = l === HIDDEN_LEVEL && !prog.unlocked;
     const bars = Array.from({ length: 6 }, (_, i) => `<i class="${i < l ? 'on' : ''}"></i>`).join('');
-    if (isLocked) {
-      return `<button type="button" class="lv-card secret locked" data-lv="${l}" disabled aria-disabled="true" title="${S.hiddenHint}">
-        <span class="lv-num">${icon('lock')}Lv.${l}</span><span class="lv-meter" aria-hidden="true">${bars}</span>
-      </button>`;
-    }
     return `<button type="button" role="radio" class="lv-card${l === HIDDEN_LEVEL ? ' secret' : ''}" data-lv="${l}" aria-checked="${l === level}">
       <span class="lv-num">Lv.${l}</span><span class="lv-meter" aria-hidden="true">${bars}</span>
     </button>`;
@@ -1722,8 +1711,7 @@ function openCpuSetup(): void {
   body.innerHTML = `
     <section>
       <h3>${S.strength}</h3>
-      <div class="lv-grid" role="radiogroup" aria-label="${S.strengthAria}">${allLevels.map(card).join('')}</div>
-      ${prog.unlocked ? '' : `<p class="setup-note setup-hidden">${icon('lock')}${S.hiddenHint}</p>`}
+      <div class="lv-grid" role="radiogroup" aria-label="${S.strengthAria}">${levels.map(card).join('')}</div>
     </section>
     <section>
       <h3>${S.order}</h3>
@@ -1749,11 +1737,11 @@ function openCpuSetup(): void {
       : S.clockNote(CLOCK_PRESETS[clockSel].mainMs / 60000, CLOCK_PRESETS[clockSel].byoyomiMs / 1000);
   };
   syncClockNote();
-  body.querySelectorAll<HTMLButtonElement>('.lv-card:not(:disabled)').forEach(b => {
+  body.querySelectorAll<HTMLButtonElement>('.lv-card').forEach(b => {
     b.addEventListener('pointerenter', () => sound.hover());
     b.addEventListener('click', () => {
       level = Number(b.dataset['lv']) as CpuLevel;
-      body.querySelectorAll('.lv-card:not(:disabled)').forEach(x => x.setAttribute('aria-checked', String(x === b)));
+      body.querySelectorAll('.lv-card').forEach(x => x.setAttribute('aria-checked', String(x === b)));
       sound.select();
     });
   });

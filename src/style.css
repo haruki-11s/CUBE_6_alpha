@@ -1111,12 +1111,7 @@ select { background: var(--key); color: var(--text); border: 1px solid var(--lin
 .records tfoot th, .records tfoot td { border-bottom: 0; border-top: 1px solid var(--line-2); font-weight: 800; color: var(--text); }
 .rec-lv { display: inline-flex; align-items: center; gap: .7rem; }
 .records tr.secret .lv-num { color: var(--ax-z); display: inline-flex; align-items: center; gap: .3rem; }
-.records tr.secret .lv-num .ico { width: 13px; height: 13px; }
 .records tr.secret .lv-meter i.on { background: var(--ax-z); }
-.records tr.secret.locked { opacity: .68; }
-.records tr.secret.locked .lv-num { color: var(--text-2); }
-.records tr.secret.locked .lv-meter i.on { background: #475569; }
-.records td.rec-locked { font-size: .78rem; font-weight: 500; color: var(--text-3); text-align: left; }
 .records-note { margin-top: 10px; font-size: .76rem; color: var(--text-3); }
 .records-foot {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -1167,6 +1162,7 @@ select { background: var(--key); color: var(--text); border: 1px solid var(--lin
 .setup-modal { width: min(540px, 100%); }
 .cpu-setup { display: flex; flex-direction: column; gap: 16px; }
 .cpu-setup h3 { font-size: .78rem; letter-spacing: .06em; color: var(--text-2); margin-bottom: 8px; font-weight: 700; }
+/* always six places (3 × 2 on phones): the empty one next to Lv.5 hints at the hidden level, so don't let five cards fill the row */
 .lv-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px; }
 .lv-card {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
@@ -1184,17 +1180,10 @@ select { background: var(--key); color: var(--text); border: 1px solid var(--lin
 .lv-card[aria-checked="true"] .lv-meter i.on { background: #131720; }
 .lv-card.secret { border-color: rgba(158, 134, 247, .42); background: rgba(158, 134, 247, .12); }
 .lv-card.secret .lv-num { color: var(--ax-z); display: inline-flex; align-items: center; gap: .2rem; }
-.lv-card.secret .lv-num .ico { width: 11px; height: 11px; }
 .lv-card.secret .lv-meter i.on { background: var(--ax-z); }
 .lv-card.secret[aria-checked="true"] { background: var(--ax-z); border-color: var(--ax-z); }
 .lv-card.secret[aria-checked="true"] .lv-num { color: #11161f; }
 .lv-card.secret[aria-checked="true"] .lv-meter i.on { background: #11161f; }
-.lv-card.secret.locked { border-style: dashed; border-color: var(--line-2); background: rgba(19, 23, 32, .55); opacity: .72; cursor: not-allowed; box-shadow: none; }
-.lv-card.secret.locked:hover { border-color: var(--line-2); background: rgba(19, 23, 32, .55); box-shadow: none; }
-.lv-card.secret.locked .lv-num { color: var(--text-3); }
-.lv-card.secret.locked .lv-meter i.on { background: #475569; }
-.setup-hidden { display: inline-flex; align-items: center; gap: .38rem; color: var(--text-2); }
-.setup-hidden .ico { width: 13px; height: 13px; color: var(--ax-z); }
 .seg.full { display: flex; width: 100%; }
 .seg.full button { flex: 1; padding: .48rem .4rem; }
 .seg.order button[data-v="human"]::before,

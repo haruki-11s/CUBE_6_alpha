@@ -92,6 +92,16 @@ describe('i18n', () => {
     expect(dicts.en.cpuSetup.sides.toLowerCase()).not.toContain('advantage');
   });
 
+  it('nothing but the notice on unlocking it speaks of the hidden level', () => {
+    // (a secret: until Lv.5 is beaten, the empty place next to it and the six-part bar are the only hints)
+    for (const d of Object.values(dicts)) {
+      const told = texts(d).filter(([, text]) => /Lv\.?\s*6|隠し|解放|hidden level|unlock/i.test(text));
+      expect(told.map(([path]) => path)).toEqual(['result.unlockTitle']);
+    }
+    expect(dicts.ja.rules.cpuText).toContain('Lv.1〜Lv.5 の5段階');
+    expect(dicts.en.rules.cpuText).toContain('5 CPU levels (Lv.1–Lv.5)');
+  });
+
   it('detects the language from the browser preferences', () => {
     expect(detectLang(['ja-JP', 'en-US'])).toBe('ja');
     expect(detectLang(['en-GB'])).toBe('en');

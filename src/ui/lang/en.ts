@@ -144,7 +144,6 @@ const en: Messages = {
   records: {
     title: 'Records', tag: '',
     win: 'W', loss: 'L', draw: 'D', rate: 'Win %', total: 'Total',
-    locked: 'Locked (beat Lv.5 to unlock)',
     note: 'Your results against the CPU (saved in this browser).',
     reset: 'Reset records',
     resetTitle: 'Reset records',
@@ -173,7 +172,6 @@ const en: Messages = {
   cpuSetup: {
     title: 'vs CPU', tag: '',
     strength: 'Strength', strengthAria: 'CPU strength',
-    hiddenHint: 'Lv.6 (hidden level): beat Lv.5 to unlock.',
     order: 'Turn order', orderAria: 'Your turn order',
     first: 'First', second: 'Second',
     sides: 'You play <b class="o-txt">○ (blue)</b> and the CPU plays <b class="x-txt">× (red)</b>.',
