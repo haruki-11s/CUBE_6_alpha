@@ -1,0 +1,194 @@
+/* ═══════════════════════════════ Cube Operation Pad ══════════════════════════ */
+.cp-col { display: flex; flex-direction: column; gap: 8px; }
+.cp-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border-bottom: 1px solid var(--line); }
+.cp-seg-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: .44rem .4rem .48rem; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+  background: transparent; color: var(--text-3); font-size: .76rem; font-weight: 700;
+  transition: color .14s, border-color .14s;
+}
+.cp-seg-btn:hover { color: var(--text-2); }
+.cp-seg-btn.on { color: var(--text); border-bottom-color: #e8eef6; }
+.cp-mode-ico { width: 17px; height: 17px; flex: none; }
+.cp-cue { display: flex; align-items: center; justify-content: center; font-size: .66rem; color: var(--text-3); min-height: 1.2em; text-align: center; }
+
+/* Connected Folder-Tab Window (Left tabs for Rotate, Right tabs for Slide) */
+.fwin {
+  --fwin-bg: #182030;
+  --fwin-bd: color-mix(in srgb, var(--ax) 56%, var(--line-2));
+  display: grid; gap: 6px 0;
+}
+.fwin-body { display: contents; }
+.fwin.pos-left {
+  grid-template-columns: 68px minmax(0, 1fr);
+  grid-template-areas: "tabs main" "foot foot";
+}
+.fwin.pos-right {
+  grid-template-columns: minmax(0, 1fr) 68px;
+  grid-template-areas: "main tabs" "foot foot";
+}
+.fwin-main {
+  grid-area: main; position: relative; z-index: 1;
+  display: grid; place-items: center; min-height: 162px; padding: 6px 4px;
+  background: radial-gradient(ellipse at 50% 48%, #202a3f, var(--fwin-bg) 74%);
+  border: 1.5px solid var(--fwin-bd);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
+}
+.fwin.pos-left .fwin-main { border-radius: 0 13px 13px 0; }
+.fwin.pos-right .fwin-main { border-radius: 13px 0 0 13px; }
+
+.cp-stage.can-drag { cursor: grab; touch-action: none; user-select: none; }
+.cp-stage.can-drag:active { cursor: grabbing; }
+.cp-stage-svg { width: 100%; display: grid; place-items: center; }
+.cp-live-svg { width: 100%; max-width: 196px; height: auto; display: block; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .36)); }
+.cp-stage-tag {
+  position: absolute; left: 8px; top: 7px; padding: 1px 8px; border-radius: 999px;
+  background: rgba(15, 20, 30, .78); border: 1px solid var(--line-2);
+  font-family: var(--font-mono-hud); font-size: .64rem; font-weight: 700; color: var(--text-3);
+  pointer-events: none; transition: border-color .14s, color .14s;
+}
+.cp-stage-tag.on { border-color: color-mix(in srgb, var(--ax) 65%, var(--line)); color: var(--ax); font-weight: 800; }
+
+/* Seamless Side Folder Tabs (Active tab merges borderlessly into main cube stage) */
+.fwin-tabs { grid-area: tabs; display: flex; flex-direction: column; gap: 5px; z-index: 2; }
+.fwin-tab {
+  position: relative; flex: .82;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  padding: 4px 3px; background: #121722; color: var(--text-3);
+  border: 1px solid var(--line);
+  transition: flex .16s var(--ease-out), margin .16s var(--ease-out), background .14s, border-color .14s, color .14s;
+}
+.fwin.pos-left .fwin-tab { border-right: 0; border-radius: 10px 0 0 10px; margin-left: 11px; }
+.fwin.pos-right .fwin-tab { border-left: 0; border-radius: 0 10px 10px 0; margin-right: 11px; }
+.fwin-tab:hover { color: var(--text); background: #171e2d; border-color: color-mix(in srgb, var(--ax) 50%, var(--line)); }
+.fwin-tab.on {
+  flex: 1.42; z-index: 4;
+  background: var(--fwin-bg); color: var(--ax);
+  border: 1.5px solid var(--fwin-bd);
+}
+.fwin.pos-left .fwin-tab.on { border-right: 0; margin-right: -2px; margin-left: 0; border-radius: 12px 0 0 12px; }
+.fwin.pos-right .fwin-tab.on { border-left: 0; margin-left: -2px; margin-right: 0; border-radius: 0 12px 12px 0; }
+.fwin-tab-ico { display: grid; place-items: center; pointer-events: none; }
+.fwin-tab .cp-ax-thumb-svg { width: 32px; height: auto; display: block; }
+.fwin-tab.on .cp-ax-thumb-svg { width: 44px; height: auto; }
+.fwin-tab-lbl { font-family: var(--font-mono-hud); font-size: .64rem; font-weight: 800; letter-spacing: .06em; line-height: 1; pointer-events: none; }
+
+/* 3-Step Same-Hue Gradient Axis Thumbnails */
+.cp-ax-thumb-svg { display: block; pointer-events: none; flex: none; }
+.cp-thumb-slice polygon { stroke: rgba(226, 232, 240, .24); stroke-width: .75; stroke-linejoin: round; }
+.cp-thumb-slice.tier-0 .f-top { fill: color-mix(in srgb, var(--ax) 54%, #263146); }
+.cp-thumb-slice.tier-0 .f-left { fill: color-mix(in srgb, var(--ax) 38%, #1a2232); }
+.cp-thumb-slice.tier-0 .f-right { fill: color-mix(in srgb, var(--ax) 26%, #141a28); }
+.cp-thumb-slice.tier-1 .f-top { fill: color-mix(in srgb, var(--ax) 33%, #1f2839); }
+.cp-thumb-slice.tier-1 .f-left { fill: color-mix(in srgb, var(--ax) 22%, #171e2d); }
+.cp-thumb-slice.tier-1 .f-right { fill: color-mix(in srgb, var(--ax) 15%, #121824); }
+.cp-thumb-slice.tier-2 .f-top { fill: color-mix(in srgb, var(--ax) 16%, #182030); }
+.cp-thumb-slice.tier-2 .f-left { fill: color-mix(in srgb, var(--ax) 11%, #131926); }
+.cp-thumb-slice.tier-2 .f-right { fill: color-mix(in srgb, var(--ax) 7%, #0f1420); }
+
+/* Live 3-Slice Interactive Cube (Unselected = Dim 3-Step Gradient, Selected = Protruding Highlight) */
+.cp-slice { cursor: pointer; outline: none; transition: opacity .15s var(--ease-out); }
+.cp-slice polygon { stroke: rgba(203, 213, 225, .28); stroke-width: .95; stroke-linejoin: round; transition: fill .14s, stroke .14s, stroke-width .14s; }
+.cp-slice.tier-0 .f-top { fill: color-mix(in srgb, var(--ax) 22%, rgba(44, 56, 78, .66)); }
+.cp-slice.tier-0 .f-left { fill: color-mix(in srgb, var(--ax) 15%, rgba(28, 36, 52, .72)); }
+.cp-slice.tier-0 .f-right { fill: color-mix(in srgb, var(--ax) 10%, rgba(20, 26, 39, .78)); }
+.cp-slice.tier-1 .f-top { fill: color-mix(in srgb, var(--ax) 14%, rgba(40, 50, 70, .64)); }
+.cp-slice.tier-1 .f-left { fill: color-mix(in srgb, var(--ax) 9%, rgba(25, 32, 47, .70)); }
+.cp-slice.tier-1 .f-right { fill: color-mix(in srgb, var(--ax) 6%, rgba(18, 24, 36, .76)); }
+.cp-slice.tier-2 .f-top { fill: color-mix(in srgb, var(--ax) 7%, rgba(35, 44, 62, .62)); }
+.cp-slice.tier-2 .f-left { fill: color-mix(in srgb, var(--ax) 5%, rgba(22, 28, 42, .68)); }
+.cp-slice.tier-2 .f-right { fill: color-mix(in srgb, var(--ax) 3%, rgba(16, 21, 32, .74)); }
+.cp-slice.dim { opacity: .48; }
+.cp-slice.dim:hover { opacity: .88; }
+.cp-slice:hover .f-top { fill: color-mix(in srgb, var(--ax) 42%, rgba(52, 64, 88, .72)); }
+.cp-slice:hover .f-left { fill: color-mix(in srgb, var(--ax) 28%, rgba(30, 38, 56, .76)); }
+.cp-slice:hover .f-right { fill: color-mix(in srgb, var(--ax) 18%, rgba(22, 28, 42, .80)); }
+.cp-slice:hover polygon { stroke: color-mix(in srgb, var(--ax) 85%, #fff); stroke-width: 1.25; }
+.cp-slice.on { filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .52)); }
+.cp-slice.on .f-top { fill: color-mix(in srgb, var(--ax) 68%, rgba(242, 248, 255, .32)); }
+.cp-slice.on .f-left { fill: color-mix(in srgb, var(--ax) 48%, rgba(24, 32, 48, .72)); }
+.cp-slice.on .f-right { fill: color-mix(in srgb, var(--ax) 34%, rgba(16, 22, 34, .78)); }
+.cp-slice.on polygon { stroke: #f8fafc; stroke-width: 1.65; }
+.cp-mid-locked { cursor: default; opacity: .52; pointer-events: none; }
+.cp-end-slice { cursor: pointer; }
+.cp-end-slice polygon { stroke: color-mix(in srgb, var(--ax) 65%, rgba(248, 250, 252, .45)); stroke-width: 1.2; }
+
+/* Faint 3×3 Grid & Calm Understated Piece Anchors */
+.cp-grid { fill: none; stroke: rgba(226, 232, 240, .14); stroke-width: .7; pointer-events: none; transition: stroke .14s; }
+.cp-slice:hover .cp-grid { stroke: rgba(226, 232, 240, .24); }
+.cp-slice.on .cp-grid { stroke: rgba(248, 250, 252, .30); }
+.cp-pmark { pointer-events: none; }
+.cp-pmark.o { fill: rgba(114, 174, 242, .36); stroke: rgba(186, 218, 252, .56); stroke-width: .85; }
+.cp-pmark.x { fill: none; stroke: rgba(238, 134, 152, .60); stroke-width: 1.25; stroke-linecap: round; }
+.cp-slice.on .cp-pmark.o { fill: rgba(114, 174, 242, .55); stroke: rgba(224, 242, 254, .82); }
+.cp-slice.on .cp-pmark.x { stroke: rgba(254, 182, 195, .86); }
+.cp-leap-arc { pointer-events: none; }
+.cp-leap-arc .la-line { fill: none; stroke: #f8fafc; stroke-width: 2.1; stroke-dasharray: 3.4 2.4; stroke-linecap: round; filter: drop-shadow(0 0 4px rgba(124, 179, 255, .65)); }
+.cp-leap-arc .la-head { fill: none; stroke: #f8fafc; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Subtle translucent through-center Slide arrow matching the 3D battle screen */
+.cp-shift-through { pointer-events: none; }
+.cp-shift-through .st-shaft {
+  stroke: rgba(226, 232, 240, .44); stroke-width: 2.6; stroke-linecap: round;
+}
+.cp-shift-through .st-head {
+  fill: rgba(226, 232, 240, .58);
+}
+
+/* Bottom Operation Buttons — Axis-Colour Semantics */
+.fwin-foot { grid-area: foot; }
+.fwin-act-bar {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+  padding: 5px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line);
+  transition: border-color .14s;
+}
+.fwin-act-bar.is-ready { border-color: color-mix(in srgb, var(--ax) 45%, var(--line)); }
+.fwin-act-btn {
+  height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border-radius: 9px; padding: 3px 6px;
+}
+.op-btn.is-awaiting {
+  opacity: .42; border-style: dashed; border-color: var(--line-2);
+  background: var(--panel-2); color: var(--text-3); box-shadow: none;
+}
+.op-btn.is-awaiting:hover { opacity: .64; color: var(--text-2); border-color: var(--ax, var(--line-2)); }
+.nudge { animation: cpNudge .36s var(--ease-out); }
+@keyframes cpNudge {
+  0%, 100% { box-shadow: inset 0 0 0 0 transparent; }
+  40% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--ax, var(--accent)) 75%, transparent); }
+}
+
+.cp-rot-glyph { font-size: .96rem; font-weight: 800; line-height: 1; }
+.cp-sl-meta { display: inline-flex; align-items: center; gap: 3px; }
+.cp-dir-ico { width: 15px; height: 15px; flex: none; color: color-mix(in srgb, var(--ax) 85%, #f8fafc); }
+.op-btn.selected .cp-dir-ico { color: #11161f; }
+.cp-sl-code { font-family: var(--font-mono-hud); font-size: .82rem; font-weight: 800; }
+
+/* Live 3D-Slab Turn Graphic inside Bottom Rotate Buttons */
+.cp-turn-svg { width: 54px; height: 32px; flex: none; overflow: visible; }
+.cp-turn-svg .rt-slab-top { fill: color-mix(in srgb, var(--ax) 42%, #29354a); stroke: rgba(226, 232, 240, .36); stroke-width: .9; stroke-linejoin: round; }
+.cp-turn-svg .rt-slab-left { fill: color-mix(in srgb, var(--ax) 28%, #1d2638); stroke: rgba(226, 232, 240, .28); stroke-width: .9; stroke-linejoin: round; }
+.cp-turn-svg .rt-slab-right { fill: color-mix(in srgb, var(--ax) 18%, #141c2b); stroke: rgba(226, 232, 240, .24); stroke-width: .9; stroke-linejoin: round; }
+.cp-turn-svg .rt-arc { fill: none; stroke: #f1f5f9; stroke-width: 2.3; stroke-linecap: round; }
+.cp-turn-svg .rt-head { fill: none; stroke: #f1f5f9; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.cp-turn-svg .rt-arc-back { fill: none; stroke: color-mix(in srgb, var(--ax) 80%, #cbd5e1); stroke-width: 1.3; stroke-dasharray: 2.4 2.2; stroke-linecap: round; opacity: .68; }
+.op-btn.selected .cp-turn-svg .rt-slab-top { fill: rgba(19, 23, 32, .34); stroke: #131720; }
+.op-btn.selected .cp-turn-svg .rt-slab-left { fill: rgba(19, 23, 32, .52); stroke: #131720; }
+.op-btn.selected .cp-turn-svg .rt-slab-right { fill: rgba(19, 23, 32, .68); stroke: #131720; }
+.op-btn.selected .cp-turn-svg .rt-arc,
+.op-btn.selected .cp-turn-svg .rt-head,
+.op-btn.selected .cp-turn-svg .rt-arc-back { stroke: #11161f; }
+
+/* Leapfrog Graphic inside Bottom Slide Buttons */
+.cp-leap-ico { width: 46px; height: 32px; flex: none; }
+.cp-leap-ico .lf-lifted { fill: color-mix(in srgb, var(--ax) 72%, #fff); stroke: #f8fafc; stroke-width: 1.1; }
+.cp-leap-ico .lf-stay-1 { fill: color-mix(in srgb, var(--ax) 34%, #222c40); stroke: rgba(226, 232, 240, .28); stroke-width: .8; }
+.cp-leap-ico .lf-stay-2 { fill: color-mix(in srgb, var(--ax) 18%, #182030); stroke: rgba(226, 232, 240, .22); stroke-width: .8; }
+.cp-leap-ico .lf-slot { fill: none; stroke: rgba(226, 232, 240, .38); stroke-width: .9; stroke-dasharray: 2 1.8; }
+.cp-leap-ico .lf-arc, .cp-leap-ico .lf-head { fill: none; stroke: #f8fafc; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.op-btn.selected .cp-leap-ico .lf-lifted { fill: #131720; stroke: #131720; }
+.op-btn.selected .cp-leap-ico .lf-stay-1 { fill: rgba(19, 23, 32, .52); stroke: #131720; }
+.op-btn.selected .cp-leap-ico .lf-stay-2 { fill: rgba(19, 23, 32, .26); stroke: #131720; }
+.op-btn.selected .cp-leap-ico .lf-slot,
+.op-btn.selected .cp-leap-ico .lf-arc,
+.op-btn.selected .cp-leap-ico .lf-head { stroke: #131720; }

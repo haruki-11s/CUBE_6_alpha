@@ -1905,7 +1905,7 @@ function renderGame(holdForIntro = false): boolean {
 
   const G = t().game;
   const net = match.mode === 'online';
-  // the ad banner above the top bar shows on PCs only (style.css, "Ads")
+  // the ad banner above the top bar shows on PCs only (styles/ads.css)
   const ads = adsOn();
   root.innerHTML = `
     <div class="game${ads ? ' has-ad' : ''}" data-turn="${gs.current}" data-bar="${net ? 'online' : gameClock() ? 'clock' : 'plain'}" data-pc-phase="step1" data-pc-map-exp="false">

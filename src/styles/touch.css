@@ -1,0 +1,4 @@
+@media (hover: none) and (pointer: coarse) {
+  kbd { display: none; }
+  .rules-panel kbd { display: inline-block; }
+}

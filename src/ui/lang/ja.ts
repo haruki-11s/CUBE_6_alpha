@@ -334,7 +334,7 @@ const ja = {
     helpHideTempSub: 'この試合のみ非表示（次回から再表示）',
     helpHideForever: '今後表示しない',
     helpHideForeverSub: '次回以降も非表示（設定から再表示可）',
-    // the panel is on the right on PCs and below the board on phones (style.css shows one of the two)
+    // the panel is on the right on PCs and below the board on phones (styles/help.css and phone.css show one of the two)
     helpStep2Lead: '<span class="if-panel-right">右パネルで</span><span class="if-panel-below">下のパネルで</span><b>回転</b>（1段を90°回す）か<b>繰越</b>（層を1つずらす）を1つ選び、<b>「確定」</b>を押します。<br><small>左右の軸タブで向きを切替。確定前なら「取消」で1つ戻せます。</small>',
     cubeTitle: 'キューブ操作',
     gridAria: 'キューブ操作の選択',
