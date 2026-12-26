@@ -5,6 +5,7 @@ import type { CpuLevel } from '../../core/ai';
 import { newClock, turnTime } from '../../core/clock';
 import { sound } from '../sound';
 import { settings } from '../settings';
+import { closeModals } from '../modal';
 import { pause, wait } from '../tween';
 import { t } from '../i18n';
 import { other } from '../theme';
@@ -41,6 +42,7 @@ export function refresh(): void {
 }
 
 export function startGame(m: GameMatch = match): void {
+  closeModals();
   tcPause(); // (charges nothing: the old game's clock is already stopped)
   // a rematch keeps the time control but starts from full clocks
   if (m.mode === 'online') setMatch({ ...m, undos: 0, clock: newClock(m.clock) });
@@ -158,6 +160,7 @@ export function endNow(status: GameState['status'], winReason: GameState['winRea
 export async function finishGame(): Promise<void> {
   const u = ui;
   if (!u) return;
+  closeModals(); // (settings, rules or PAUSE, still open when the time ran out for example)
   setCpuActing(false);
   clockOff();
   tcPause();

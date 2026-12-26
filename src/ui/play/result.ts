@@ -1,6 +1,6 @@
 // The result window.
 import { sound } from '../sound';
-import { openModal, type ModalAction, type ModalHandle } from '../modal';
+import { closeModals, openModal, type ModalAction, type ModalHandle } from '../modal';
 import { icon } from '../icons';
 import { getLang, t } from '../i18n';
 import { adSlot, fillAds } from '../ads';
@@ -28,6 +28,7 @@ export function showResult(reopen = false, stagedWin = false): void {
     refresh();
   }
   resultModal?.close(true);
+  if (!reopen) closeModals(); // (one opened since the last move)
   const TR = t().result, TC = t().common;
   const v = resultView();
   const unlock = match.mode === 'cpu' && justUnlocked

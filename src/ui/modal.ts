@@ -27,6 +27,8 @@ export interface ModalOptions {
    * selector finds, or the window itself ('window'), where Enter does nothing.
    */
   focus?: string;
+  /** A notice that has to be read: it stays when a game ends or a new one starts (see closeModals). */
+  stays?: boolean;
   onClose?: () => void;
 }
 
@@ -37,13 +39,26 @@ export interface ModalHandle {
   close: (silent?: boolean) => void;
 }
 
-let openCount = 0;
-export function isModalOpen(): boolean { return openCount > 0; }
+interface OpenWindow { close: (silent?: boolean) => void; stays: boolean }
+/** The windows that are open, the latest one last. */
+const openWindows: OpenWindow[] = [];
+/** The window one of whose buttons is just being pressed. */
+let pressed: OpenWindow | null = null;
+export function isModalOpen(): boolean { return openWindows.length > 0; }
+
+/**
+ * A game is over, or a new one starts: windows still open from before are closed, without a sound. The one whose button
+ * did it closes by itself right after, with its sound.
+ */
+export function closeModals(): void {
+  for (const w of [...openWindows].reverse()) if (w !== pressed && !w.stays) w.close(true);
+}
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea, [tabindex]:not([tabindex="-1"])';
 
 export function openModal(o: ModalOptions): ModalHandle {
   const closable = o.closable ?? true;
+  const self: OpenWindow = { close, stays: o.stays ?? false };
   const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
   const back = document.createElement('div');
@@ -94,7 +109,10 @@ export function openModal(o: ModalOptions): ModalHandle {
       b.className = `btn ${a.kind ?? 'ghost'}`;
       b.textContent = a.label;
       b.addEventListener('click', () => {
-        if (a.onClick?.() === false) {
+        pressed = self;
+        let stay = false;
+        try { stay = a.onClick?.() === false; } finally { pressed = null; }
+        if (stay) {
           sound.click();
           return;
         }
@@ -123,7 +141,7 @@ export function openModal(o: ModalOptions): ModalHandle {
     back.appendChild(dlg);
   }
   document.body.appendChild(back);
-  openCount++;
+  openWindows.push(self);
   requestAnimationFrame(() => back.classList.add('show'));
   if (!o.silentOpen) sound.open();
 
@@ -131,7 +149,7 @@ export function openModal(o: ModalOptions): ModalHandle {
   function close(silent = false): void {
     if (closed) return;
     closed = true;
-    openCount = Math.max(0, openCount - 1);
+    openWindows.splice(openWindows.indexOf(self), 1);
     document.removeEventListener('keydown', onKey, true);
     back.classList.remove('show');
     back.classList.add('closing');

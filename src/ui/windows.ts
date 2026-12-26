@@ -281,22 +281,37 @@ export function showSettings(note?: string): void {
   }
 }
 
+/** The figures in the PAUSE window: who plays, the move number, whose turn it is and your time. */
+function pauseSummary(): string {
+  const P = t().pause;
+  const vs = match.mode === 'cpu' ? P.vsCpu(levelLabel(match.level)) : P.two;
+  const clock = clockFaces();
+  return `<span>${vs}</span><span>${P.ply(gs.ply)}</span><span>${P.turn(nameOf(gs.current))}</span>${
+    clock && match.mode === 'cpu' ? `<span>${icon('timer')}${clock[match.human].text}</span>` : ''}`;
+}
+
 export function confirmQuit(): void {
   if (gs.status !== 'playing') { renderTitle(); return; }
   // an online game cannot be paused: leaving it means resigning
   if (match.mode === 'online') { confirmResign(); return; }
   const P = t().pause;
-  const vs = match.mode === 'cpu' ? P.vsCpu(levelLabel(match.level)) : P.two;
-  const clock = clockFaces();
-  openModal({
+  let shown = pauseSummary();
+  let tick = 0;
+  const m = openModal({
     title: P.title, subtitle: P.tag,
-    content: `<div class="pause-sum"><span>${vs}</span><span>${P.ply(gs.ply)}</span><span>${P.turn(nameOf(gs.current))}</span>${
-      clock && match.mode === 'cpu' ? `<span>${icon('timer')}${clock[match.human].text}</span>` : ''}</div>
+    content: `<div class="pause-sum">${shown}</div>
       <p>${P.ask}</p>
       <p class="pause-note">${icon('check')}${P.saved}</p>`,
     actions: [
       { label: t().common.toTitle, kind: 'ghost', onClick: () => { renderTitle(); } },
       { label: P.keep, kind: 'primary', autofocus: true },
     ],
+    onClose: () => window.clearInterval(tick),
   });
+  // your clock goes on behind the window, and a move being shown is still finished: the figures follow
+  const sum = m.el.querySelector<HTMLElement>('.pause-sum');
+  tick = window.setInterval(() => {
+    const now = pauseSummary();
+    if (sum && now !== shown) sum.innerHTML = shown = now;
+  }, 100);
 }
