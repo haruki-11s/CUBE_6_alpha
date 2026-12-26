@@ -152,15 +152,18 @@ export function addToLog(more: Partial<LogEntry>): void {
   if (last) log = [...log.slice(0, -1), { ...last, ...more }];
 }
 
-export const HISTORY_MAX = 80;
+/**
+ * Positions kept to go back to, in memory and in the save. 取消 needs only the last one (just before this turn's
+ * step ①); each carries the whole record of moves, so many of them made the save of a long game slow to write.
+ */
+export const HISTORY_MAX = 4;
 
 export function snapshot(): Snapshot {
   return structuredClone({ gameState: gs, phase, selectedFrom, lastMoved, log });
 }
 
 export function pushHistory(): void {
-  history.push(snapshot());
-  if (history.length > HISTORY_MAX) history.shift();
+  history = [...history, snapshot()].slice(-HISTORY_MAX);
 }
 
 // ── What follows from the state ─────────────────────────────────────────────
