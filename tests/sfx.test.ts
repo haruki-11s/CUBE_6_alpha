@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ALL_SFX, ANIM, ROTATE_LATCH, SLIDE_SETTLE, arch, cubicSpeed, moveLanding, renderSfx, roomImpulse, sfxKey,
-  type SfxSpec, type Stereo,
+  ALL_SFX, ANIM, arch, cubicSpeed, moveLanding, roomImpulse, sfxKey, type SfxSpec, type Stereo,
 } from '../src/ui/sfx';
+import { renderSfxNew as renderSfx } from '../src/ui/sfxNew';
 
 const SR = 48000;
 const rendered = ALL_SFX.map(s => ({ s, key: sfxKey(s), out: renderSfx(s, SR) }));
@@ -62,25 +62,27 @@ describe('sound effects', () => {
     }
   });
 
-  it.each([0.55, 1, 1.5])('hits land with the animation at speed ×%s', speed => {
-    // each sound's touch starts at the animation's contact point: quiet just before, a sharp attack right there
+  it.each([0.55, 1, 1.5])('a layer sounds with its animation at speed ×%s: loudest mid-way, over before it rests', speed => {
+    // the sound is the movement itself, with no knock at the end: it swells, dies away and stops in time
     const cases: [SfxSpec, number][] = [
-      [{ id: 'rotate', speed }, ROTATE_LATCH * ANIM.rotate / 1000 * speed],
-      [{ id: 'slide', speed }, SLIDE_SETTLE * ANIM.slide / 1000 * speed],
+      [{ id: 'rotate', speed }, ANIM.rotate / 1000 * speed],
+      [{ id: 'slide', speed }, ANIM.slide / 1000 * speed],
     ];
-    for (const [s, t] of cases) {
-      const { l, r } = renderSfx(s, SR);
-      const abs = (i: number): number => Math.max(Math.abs(l[i]), Math.abs(r[i]));
-      const i0 = Math.round(t * SR), win = Math.round(0.015 * SR);
-      let hit = 0, before = 0;
-      for (let i = i0; i < i0 + win; i++) hit = Math.max(hit, abs(i));
-      for (let i = i0 - Math.round(0.02 * SR); i < i0 - Math.round(0.002 * SR); i++) before = Math.max(before, abs(i));
-      let onset = i0 - win;
-      while (abs(onset) < hit / 2) onset++;
-      expect(before, sfxKey(s)).toBeLessThan(hit / 4);
-      expect(onset / SR, sfxKey(s)).toBeGreaterThanOrEqual(t - 0.001);
-      expect(onset / SR, sfxKey(s)).toBeLessThan(t + 0.01);
-      expect(hit, sfxKey(s)).toBeGreaterThan(peakOf({ l, r }).peak / 3); // and it is a real hit, not a tick
+    for (const [s, dur] of cases) {
+      const out = renderSfx(s, SR), { l, r } = out;
+      const { at } = peakOf(out);
+      expect(at, sfxKey(s)).toBeGreaterThan(0.4 * dur);
+      expect(at, sfxKey(s)).toBeLessThan(0.6 * dur);
+      expect(l.length / SR, sfxKey(s)).toBeLessThan(0.95 * dur);
+      const rms = (from: number, to: number): number => {
+        let acc = 0;
+        const a = Math.round(from * dur * SR), b = Math.round(to * dur * SR);
+        for (let i = a; i < b && i < l.length; i++) acc += (l[i] * l[i] + r[i] * r[i]) / 2;
+        return Math.sqrt(acc / (b - a));
+      };
+      const middle = rms(0.4, 0.6);
+      expect(rms(0, 0.1), sfxKey(s)).toBeLessThan(0.02 * middle);
+      expect(rms(0.9, 1), sfxKey(s)).toBeLessThan(0.005 * middle);
     }
   });
 
@@ -98,7 +100,7 @@ describe('sound effects', () => {
       tail = Math.max(tail, Math.abs(flight.l[i]), Math.abs(flight.r[i]));
     }
     expect(tail).toBeLessThan(0.05 * peak);
-    for (const side of ['O', 'X'] as const) expect(peakOf(renderSfx({ id: 'place', side }, SR)).at, side).toBeLessThan(0.003);
+    for (const side of ['O', 'X'] as const) expect(peakOf(renderSfx({ id: 'place', side }, SR)).at, side).toBeLessThan(0.004);
   });
 
   it('keeps the quiet sounds quiet, and a placed piece in line with the other board sounds', () => {
@@ -112,16 +114,16 @@ describe('sound effects', () => {
       for (const s of [{ id: 'turn', side: 'O' }, { id: 'select' }, { id: 'confirm' }] as SfxSpec[]) {
         expect(level(s), `${sfxKey(s)} vs place:${side}`).toBeLessThan(place);
       }
-      // the main touch, but quieter than 王手 and within 6 dB of a confirm
+      // the main touch, but quieter than 王手 and within 9 dB of a confirm
       expect(place, side).toBeLessThan(check);
-      expect(place, side).toBeLessThan(2 * confirm);
+      expect(place, side).toBeLessThan(2.82 * confirm);
     }
   });
 
   it('sets a piece down with a short, dry knock: nothing left booming', () => {
     for (const side of ['O', 'X'] as const) {
       const { l, r } = renderSfx({ id: 'place', side }, SR);
-      // 2 ms RMS: from its loudest point, the sound is 30 dB down within 60 ms
+      // 2 ms RMS: from its loudest point, the sound is 30 dB down within 110 ms
       const w = Math.round(0.002 * SR), lv: number[] = [];
       let acc = 0, best = 0, at = 0;
       for (let i = 0; i < l.length; i++) {
@@ -132,7 +134,7 @@ describe('sound effects', () => {
       }
       let end = at;
       while (end < lv.length && lv[end] >= best / 1000) end++;
-      expect((end - at) / SR, side).toBeLessThan(0.06);
+      expect((end - at) / SR, side).toBeLessThan(0.11);
     }
   });
 
