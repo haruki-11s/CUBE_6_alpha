@@ -67,12 +67,20 @@ describe('parseSave', () => {
     expect(parsed?.log).toEqual([]);
   });
 
-  it('treats saves without match info as local games and rejects bad CPU levels', () => {
+  it('treats saves without match info as local games and does not use one whose match info cannot be read', () => {
     const raw = JSON.parse(JSON.stringify(sample()));
     delete raw.match;
     expect(parseSave(raw)?.match).toEqual({ mode: 'local', undos: 0 });
-    raw.match = { mode: 'cpu', level: 9, human: 'O', undos: 0 };
-    expect(parseSave(raw)?.match.mode).toBe('local');
+    raw.match = { mode: 'local', undos: 2 };
+    expect(parseSave(raw)?.match).toEqual({ mode: 'local', undos: 2 });
+    // a game against the CPU must not come back as one for two people
+    const cpu = { mode: 'cpu', level: 4, human: 'O', undos: 0, clock: null };
+    raw.match = cpu;
+    expect(parseSave(raw)?.match).toEqual(cpu);
+    for (const bad of [{ ...cpu, level: 9 }, { ...cpu, level: '4' }, { ...cpu, human: 'Q' }, { ...cpu, mode: 'cpuu' }, {}, null, 'cpu', []]) {
+      raw.match = bad;
+      expect(parseSave(raw), JSON.stringify(bad)).toBeNull();
+    }
     raw.match = { mode: 'cpu', level: 6, human: 'X', undos: -3 };
     expect(parseSave(raw)?.match).toEqual({ mode: 'cpu', level: 6, human: 'X', undos: 0, clock: null });
     raw.match = { mode: 'cpu', level: 3, human: 'O', undos: 0, clock: { mainMs: 180_000, byoyomiMs: 0, left: { O: 1, X: 1 }, used: 0 } };

@@ -115,13 +115,19 @@ function parseSnapshot(v: unknown, legacy: boolean): Snapshot | null {
   };
 }
 
-/** Saves from before the CPU mode have no `match`: they are local games (and older CPU saves have no clock). */
-export function parseMatch(v: unknown): MatchInfo {
-  const undos = isObj(v) && isInt(v.undos) && v.undos >= 0 ? v.undos : 0;
-  if (isObj(v) && v.mode === 'cpu' && isInt(v.level) && v.level >= 1 && v.level <= 6 && isPlayer(v.human)) {
+/**
+ * Saves from before the CPU mode have no `match`: they are local games (and older CPU saves have no clock).
+ * Null: it is there but cannot be read, so who is playing is not known.
+ */
+export function parseMatch(v: unknown): MatchInfo | null {
+  if (v === undefined) return { mode: 'local', undos: 0 };
+  if (!isObj(v)) return null;
+  const undos = isInt(v.undos) && v.undos >= 0 ? v.undos : 0;
+  if (v.mode === 'local') return { mode: 'local', undos };
+  if (v.mode === 'cpu' && isInt(v.level) && v.level >= 1 && v.level <= 6 && isPlayer(v.human)) {
     return { mode: 'cpu', level: v.level as CpuLevel, human: v.human, undos, clock: parseClock(v.clock) };
   }
-  return { mode: 'local', undos };
+  return null;
 }
 
 /** Validates (and migrates) raw JSON from localStorage. Returns null if unusable. */
@@ -129,10 +135,11 @@ export function parseSave(raw: unknown): SaveData | null {
   if (!isObj(raw)) return null;
   const legacy = raw.v === undefined;
   const snap = parseSnapshot(raw, legacy);
-  if (!snap || snap.gameState.status !== 'playing') return null;
+  const match = parseMatch(raw.match);
+  if (!snap || !match || snap.gameState.status !== 'playing') return null;
   const history = !legacy && Array.isArray(raw.history)
     ? raw.history.map(h => parseSnapshot(h, false)).filter((s): s is Snapshot => s !== null)
     : [];
   const elapsed = typeof raw.elapsed === 'number' && Number.isFinite(raw.elapsed) && raw.elapsed >= 0 ? raw.elapsed : 0;
-  return { v: 2, ...snap, history, elapsed, match: parseMatch(raw.match) };
+  return { v: 2, ...snap, history, elapsed, match };
 }
