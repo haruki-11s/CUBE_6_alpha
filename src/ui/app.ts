@@ -39,10 +39,12 @@ import {
   type RankingKind,
 } from '../core/online';
 import type { ClockSync, GameSnapshot, Turn } from '../core/protocol';
+import { breakServerLink, online, previewRoom } from './online';
 import {
-  breakServerLink, isAbort, NetError, online, previewConfig, previewRoom,
+  isAbort, NetError,
   type EndMsg, type GameLink, type MatchFound, type NetErrorCode, type RankingData, type RankingRow, type TurnMsg,
-} from './online';
+} from './onlineApi';
+import { previewConfig } from './onlineStandIn';
 import { storageKey } from './storage';
 
 type Phase = SavedPhase;
