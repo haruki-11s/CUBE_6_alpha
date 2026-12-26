@@ -15,22 +15,30 @@ import {
   tcRunning, tcStart, tcUsed,
 } from './clock';
 import { resetHelp } from './help';
-import { announceTurn, playStartIntro, toast } from './notices';
-import { cancelCpu } from './opponent';
-import { closeResult, justUnlocked, resultModal, setJustUnlocked, showResult } from './result';
+import { announceTurn, playStartIntro, speak, toast } from './notices';
+import { cancelCpu, maybeStartCpu } from './opponent';
+import { closeResult, justUnlocked, resultModal, revealResult, setJustUnlocked, showResult } from './result';
 import {
   attachLink, earlyState, netFinal, onlineTick, queueNet, resetRoom, setEarlyState, waitForOpponentReview,
 } from './room';
-import { clearSave, readSave } from './saved';
-import { refresh, renderClocks, renderGame, setBusy, ui } from './screen';
+import { clearSave, persist, readSave } from './saved';
+import { draw, renderClocks, renderGame, setBusy, showWinLines, ui } from './screen';
 import {
   busy, canPlayOn, endReview, gs, match, mySide, nextLevelOf, putGame, reopenGame, resultText, setCpuActing,
-  setHoverMove, setMatch, setReviewing, setReviewUntil, setSelectedMove, stopGame, winEntries, type GameMatch,
+  setHoverMove, setMatch, setReviewing, setReviewUntil, setSelectedMove, stopGame, type GameMatch,
 } from './session';
 import { setSetting } from '../prefs';
 
 /** The finished game's result as counted in the records (reverted by 待った). */
 let recorded: { level: CpuLevel; result: GameResult } | null = null;
+
+/** After every change: the screen is drawn again, the game is saved, and the CPU starts if it is to move. */
+export function refresh(): void {
+  if (!ui) return;
+  draw();
+  persist();
+  maybeStartCpu();
+}
 
 export function startGame(m: GameMatch = match): void {
   tcPause(); // (charges nothing: the old game's clock is already stopped)
@@ -60,11 +68,20 @@ export function startGame(m: GameMatch = match): void {
     // the room's word from the countdown: its clocks (and anything already played)
     if (earlyState) queueNet({ k: 'state', state: earlyState, at: performance.now() });
     setEarlyState(null);
-    if (u) void playStartIntro(u, false);
+    if (u) void playStartIntro(u);
     setTimeout(() => { if (ui === u) announceTurn(); }, 1850);
     return;
   }
-  if (u) void playStartIntro(u, true);
+  if (u) void playStartIntro(u).then(shown => { if (shown) firstTurn(); });
+}
+
+/** After GAME START the first player may move, and the time runs. */
+function firstTurn(): void {
+  clockOn();
+  setBusy(false);
+  refresh();
+  announceTurn();
+  tcStart();
 }
 
 export function resumeGame(): void {
@@ -150,7 +167,7 @@ export async function finishGame(): Promise<void> {
   setReviewUntil(match.mode === 'online' && gs.winReason === 'mate' && gs.current === me ? performance.now() + MATE_REVIEW_MS : 0);
   setBusy(true);
   refresh();
-  u.scene.showWin(winEntries(gs));
+  showWinLines();
   // against the CPU or online the jingle is from your side: the other side's win sounds like a loss
   const happy = me === null || gs.status === `win:${me}`;
   if (match.mode === 'cpu') {
@@ -160,7 +177,7 @@ export async function finishGame(): Promise<void> {
   }
   const waitForOnlineReview = match.mode === 'online' && gs.winReason === 'mate' && happy && !netFinal;
   const stagedResult = gs.status !== 'draw' && !waitForOnlineReview;
-  u.live.textContent = `${resultText(gs).title} ${resultText(gs).reason}`;
+  speak(`${resultText(gs).title} ${resultText(gs).reason}`);
 
   if (stagedResult) {
     if (gs.winReason === 'selfDestruct') {
@@ -182,10 +199,7 @@ export async function finishGame(): Promise<void> {
     // Stage 2: Keep backdrop steady; materialize result card window + stats, buttons & aside
     if (happy) sound.winReveal();
     else sound.loseReveal();
-    modalRef.el.classList.remove('win-stage1');
-    modalRef.el.classList.add('win-stage2');
-    const review = modalRef.aside?.querySelector<HTMLButtonElement>('[data-act="review"]');
-    setTimeout(() => { if (resultModal === modalRef) review?.focus({ preventScroll: true }); }, 240);
+    revealResult();
     if (justUnlocked) {
       sound.secret(0.75);
       setJustUnlocked(false);

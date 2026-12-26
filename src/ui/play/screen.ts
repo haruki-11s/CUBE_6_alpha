@@ -1,10 +1,8 @@
 // The play screen: built once per game, and drawn again whenever something changes.
 import { Scene3D, type CameraBasis, type LayerPick, type ViewPreset } from '../scene3d';
-import { Schematic, type SchematicState } from '../schematic';
-import { Controls, type Outcome } from '../controls';
-import { resolveAfterCubeMove, movesEqual, completedLines, inCheck, breakingMoves } from '../../core/game';
-import type { Line } from '../../core/lines';
-import type { CubeMove, GameState, Mark, Player } from '../../core/types';
+import { Schematic } from '../schematic';
+import { Controls } from '../controls';
+import type { CubeMove, Mark, Player } from '../../core/types';
 import { sound } from '../sound';
 import { describeCubeMove, renderCubePad } from '../cubePad';
 import { settings } from '../settings';
@@ -12,24 +10,21 @@ import { icon } from '../icons';
 import { t } from '../i18n';
 import { adSlot, adsOn, fillAds } from '../ads';
 import { thinkDots } from '../parts';
-import { PLAYER_COLORS, other } from '../theme';
-import { levelLabel } from '../cpuProfile';
+import { PLAYER_COLORS } from '../theme';
 import { clockFaces, clockOff, gameClock, resetClocks, tcPause } from './clock';
-import { tcTick } from './flow';
+import { refresh, tcTick } from './flow';
 import { closeHelp, renderStep1Help } from './help';
-import { syncMobileTabs, wireLayout } from './layout';
-import { endCpu, maybeStartCpu, readyCpu } from './opponent';
+import { showConfirm, showTabBadge, syncMobileTabs, watchTopBar, wireLayout } from './layout';
+import { endCpu, readyCpu } from './opponent';
 import { closeResult, showResult } from './result';
-import { reviewLeftText, stopWaiting } from './room';
+import { stopWaiting } from './room';
 import { persist } from './saved';
 import {
-  busy, canDirectOperate, canPlaceNow, canPlayOn, checkEntries, cpuActing, gs, hintsOn, hoverLayer, hoverMove,
-  isOppTurn, isPickable, lastMoved, locked, log, markBusy, match, nameOf, nextLevelOf, oppActing, padMode,
-  padOpenAxis, padSelectedSlice, peekLast, phase, resetChoice, resultText, reviewing, reviewUntil, selectedFrom,
-  selectedMove, setHoverLayer, setHoverMove, setPadMode, setPadOpenAxis, setPadSelectedSlice, setPeekLast,
-  setSelectedMove, step1Label, targetsNow, turnName, winEntries,
+  canDirectOperate, cpuActing, gs, hoverLayer, isPickable, locked, markBusy, match, oppActing, padMode, padOpenAxis,
+  padSelectedSlice, resetChoice, selectedMove, setHoverLayer, setHoverMove, setPeekLast, winEntries,
 } from './session';
-import { onCellClick, onControlEvent } from './turn';
+import { chooseAxis, chooseMove, choosePadMode, chooseSlice, onCellClick, onControlEvent } from './turn';
+import { boardView, cancelTip, ghostAt, mapView, panelView, previewView, sideView, statusView } from './view';
 import { applySettings, toggleExplode, toggleSound, toggleSymbols } from '../prefs';
 import { root } from '../root';
 import { renderTitle, teardownTitle } from '../titleScreen';
@@ -55,8 +50,6 @@ export let ui: GameUI | null = null;
 let padCamUpdater: ((basis: CameraBasis) => void) | null = null;
 /** A layer is being dragged on the cube pad: Esc and Enter wait until it is let go. */
 export let layerDragging = false;
-/** The turn (its gs.ply) in which 「確定」 was scrolled into view, at most once a turn. */
-let confirmShownPly = -1;
 let tcTicker = 0;
 
 export function renderGame(holdForIntro = false): boolean {
@@ -65,7 +58,6 @@ export function renderGame(holdForIntro = false): boolean {
   markBusy(holdForIntro);
   resetChoice();
   padCamUpdater = null;
-  confirmShownPly = -1;
   readyCpu();
   resetClocks();
 
@@ -143,21 +135,8 @@ export function renderGame(holdForIntro = false): boolean {
   if (ads) fillAds(el);
   const schematic = new Schematic(el.querySelector('#schematic') as HTMLElement);
   const controls = new Controls(el.querySelector('#controls') as HTMLElement);
-  // on phones the pinned board sits right under the top bar; on PCs the bar floats over the board,
-  // so the axis compass starts below it. Either way the bar's height depends on what it holds.
-  const topbar = el.querySelector('.topbar') as HTMLElement;
-  let topKey = '';
-  const topRO = new ResizeObserver(() => {
-    const h = topbar.offsetHeight;
-    const floating = getComputedStyle(topbar).position === 'absolute';
-    if (topKey === (topKey = `${h} ${floating}`)) return;
-    el.style.setProperty('--top-h', `${h}px`);
-    stage.style.setProperty('--gizmo-top', floating ? `${h - 6}px` : '0px');
-    scene.syncLayout();
-  });
-  topRO.observe(topbar);
   ui = {
-    el, scene, schematic, controls, topRO,
+    el, scene, schematic, controls, topRO: watchTopBar(el, stage, scene),
     hud: el.querySelector('#hud') as HTMLElement,
     banner: el.querySelector('#banner') as HTMLElement,
     startSplash: el.querySelector('#start-splash') as HTMLElement,
@@ -245,7 +224,8 @@ export function syncTopButtons(): void {
 }
 
 // ── Drawing it ──────────────────────────────────────────────────────────────
-export function refresh(): void {
+/** Everything that follows from the state of the game (see refresh in flow.ts). */
+export function draw(): void {
   if (!ui) return;
   const { scene, controls, el } = ui;
   // the panel is rebuilt below, so elements under the pointer won't fire "leave"
@@ -255,179 +235,67 @@ export function refresh(): void {
     layerDragging = false;
     scene.setDragPreview(null, 0);
   }
-  el.dataset['turn'] = gs.current;
-  el.classList.toggle('over', gs.status !== 'playing');
-  el.classList.toggle('reviewing', reviewing);
-  el.classList.toggle('cpu-turn', oppActing());
-  scene.setTurn(gs.current);
-  scene.setBoard(gs.board);
-  scene.setLastMoved(lastMoved);
   const canDirect = canDirectOperate();
-  if (!canDirect) {
-    setHoverLayer(null);
-  }
-  scene.setSelected(phase === 'step1-move-from' ? selectedFrom : null);
-  scene.setTargets(targetsNow(), gs.current);
+  if (!canDirect) setHoverLayer(null);
+  const v = boardView();
+  el.dataset['turn'] = v.turn;
+  el.classList.toggle('over', v.over);
+  el.classList.toggle('reviewing', v.reviewing);
+  el.classList.toggle('cpu-turn', v.oppTurn);
+  scene.setTurn(v.turn);
+  scene.setBoard(v.board);
+  scene.setLastMoved(v.lastMoved);
+  scene.setSelected(v.lifted);
+  scene.setTargets(v.targets, v.turn);
   scene.setLabelsVisible(false);
-  scene.setHover(null, null);
-  ui.schematic.setHover(null);
-  if (gs.status === 'playing') scene.clearWin();
-  scene.setCheck(checkEntries());
-  const checked = gs.status === 'playing' && inCheck(gs);
+  pointAt(null);
+  if (!v.over) scene.clearWin();
+  scene.setCheck(v.check);
   padCamUpdater = null;
-  const useCustomPanel = !cpuActing && canDirect;
-  controls.render({
-    state: gs, phase, selectedFrom, canPlace: canPlaceNow(), step1Label: step1Label(), log,
-    resultText: gs.status !== 'playing' ? resultText(gs).title : undefined,
-    canReview: canPlayOn(),
-    reviewing,
-    nextLevel: nextLevelOf() !== null,
-    names: { O: nameOf('O'), X: nameOf('X') },
-    cpu: match.mode === 'cpu' ? { side: other(match.human), label: levelLabel(match.level), acting: cpuActing }
-      : match.mode === 'online' ? { side: other(match.found.me), label: match.found.opponent, acting: oppActing(), online: true }
-      : null,
-    reviewLeft: reviewing && match.mode === 'online' && reviewUntil ? reviewLeftText() : null,
-    check: checked
-      ? { by: other(gs.current), escapes: hintsOn() ? breakingMoves(gs.board, other(gs.current)).length : null }
-      : null,
-    customOpBody: useCustomPanel ? (host => {
-      const res = renderCubePad(host, {
-        gs,
-        scene,
-        selected: selectedMove,
-        busy: locked(),
-        basis: scene.getCameraBasis(),
-        mode: padMode,
-        openAxis: padOpenAxis,
-        selectedSlice: padSelectedSlice,
-        onMode: m => {
-          sound.click();
-          setPadMode(m);
-          setHoverMove(null);
-          setHoverLayer(null);
-          refresh();
-        },
-        onOpenAxis: ax => {
-          sound.click();
-          setPadOpenAxis(ax);
-          setPadSelectedSlice(selectedMove?.kind === 'rotate' && selectedMove.axis === ax
-            ? { axis: ax, layer: selectedMove.layer }
-            : null);
-          setHoverLayer(null);
-          refresh();
-        },
-        onSelectSlice: lp => {
-          sound.click();
-          setPadSelectedSlice(lp);
-          if (lp) setPadOpenAxis(lp.axis);
-          refresh();
-        },
-        onHoverMove: m => { setHoverMove(m); updatePreview(); },
-        onSelectMove: m => {
-          if (!selectedMove || !movesEqual(selectedMove, m)) sound.preview();
-          setSelectedMove(m);
-          setHoverMove(null);
-          setPadOpenAxis(m.axis);
-          if (m.kind === 'rotate') {
-            setPadSelectedSlice({ axis: m.axis, layer: m.layer });
-          }
-          refresh();
-          showConfirm();
-        },
-        onHoverLayer: lp => onLayerHover(lp),
-        onLayerDrag: on => { layerDragging = on; },
-      });
-      padCamUpdater = res.updateCamera ?? null;
-    }) : undefined,
-  });
+  controls.render({ ...panelView(), customOpBody: !cpuActing && canDirect ? drawPad : undefined });
   controls.setBusy(locked());
   syncMobileTabs(true);
   updatePreview();
   updateHud();
   renderStep1Help();
-  persist();
-  maybeStartCpu();
 }
 
-/**
- * After a cube move is chosen: scrolls to 「確定」 if it is out of sight (設定: 自動スクロール).
- * Only once a turn, so that choosing again never moves the panel under the player's finger.
- */
-function showConfirm(): void {
-  if (!ui || !settings.autoScroll || reviewing || confirmShownPly === gs.ply) return;
-  const card = ui.el.querySelector<HTMLElement>('.confirm-card');
-  const row = card?.querySelector('.confirm-row');
-  const panel = ui.el.querySelector('#controls');
-  if (!card || !row || !panel) return;
-  // the panel itself scrolls on PCs, the whole page on phones
-  const bottom = Math.min(window.innerHeight, panel.getBoundingClientRect().bottom);
-  if (row.getBoundingClientRect().bottom <= bottom) return;
-  confirmShownPly = gs.ply;
-  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  card.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' });
+/** The cube pad, in the panel. */
+function drawPad(host: HTMLElement): void {
+  if (!ui) return;
+  const { scene } = ui;
+  const pad = renderCubePad(host, {
+    gs,
+    scene,
+    selected: selectedMove,
+    busy: locked(),
+    basis: scene.getCameraBasis(),
+    mode: padMode,
+    openAxis: padOpenAxis,
+    selectedSlice: padSelectedSlice,
+    onMode: choosePadMode,
+    onOpenAxis: chooseAxis,
+    onSelectSlice: chooseSlice,
+    onHoverMove: m => { setHoverMove(m); updatePreview(); },
+    onSelectMove: m => { chooseMove(m); showConfirm(); },
+    onHoverLayer: lp => onLayerHover(lp),
+    onLayerDrag: on => { layerDragging = on; },
+  });
+  padCamUpdater = pad.updateCamera ?? null;
 }
 
-function schematicState(preview: SchematicState['preview'], guide: CubeMove | null): SchematicState {
-  // a preview shows another board, where the winning cells are elsewhere
-  const win = gs.status !== 'playing' && !preview ? [...new Set(winEntries(gs).flatMap(e => e.line))] : [];
-  return {
-    board: gs.board,
-    targets: targetsNow(),
-    selected: phase === 'step1-move-from' ? selectedFrom : null,
-    lastMoved,
-    win,
-    check: checkEntries().flatMap(e => e.line),
-    preview,
-    guide,
-  };
-}
-
-/** Cheap in-place update for hover / selection / peek changes. */
+/** The cube move pointed at, chosen or peeked at: on the board, on the map and in words, without rebuilding the panel. */
 export function updatePreview(): void {
   if (!ui) return;
   const { scene, schematic, controls } = ui;
-  let move: CubeMove | null = null;
-  let candidate = false;
-  if (phase === 'step2' && gs.status === 'playing' && !busy) {
-    // during the CPU's turn only its own choice is shown
-    move = cpuActing ? selectedMove : (hoverMove ?? selectedMove);
-    candidate = move !== null;
-  } else if (reviewing && !busy) {
-    move = hoverMove ?? selectedMove;
-    candidate = move !== null;
-  } else if (peekLast && gs.lastCubeMove && gs.status === 'playing' && !locked()) {
-    move = gs.lastCubeMove;
-  }
-
-  let outcome: Outcome | null = null;
-  let lines: { line: Line; player: Player }[] = [];
-  let after: Mark[] | null = null;
-  if (candidate && move) {
-    // reviewing: the finished game is tried as if the mated player were still to move
-    const base: GameState = reviewing ? { ...gs, status: 'playing' } : gs;
-    const res = resolveAfterCubeMove(base, move);
-    after = res.board;
-    if (hintsOn() || reviewing) {
-      // the outcome text speaks to the mover, so it is only shown for your own moves
-      if (!cpuActing) outcome = outcomeOf(res, base.current, inCheck(base));
-      lines = completedLines(res.board).map(line => ({ line, player: res.board[line[0]] as Player }));
-    }
-  }
-  scene.setCubeMovePreview(move, { lines, ghosts: candidate, muted: !candidate });
-  schematic.update(schematicState(candidate && move && after ? { move, after } : null, move));
+  const v = previewView();
+  const candidate = v.candidate ? v.move : null;
+  scene.setCubeMovePreview(v.move, { lines: v.lines, ghosts: v.candidate, muted: !v.candidate });
+  schematic.update(mapView(v));
   controls.setSelected(selectedMove);
-  controls.setCancelTip(
-    selectedMove ? t().controls.undoMoveTip
-      : padSelectedSlice ? t().controls.undoSliceTip
-      : t().controls.undoTip,
-  );
-  controls.setPreviewInfo(
-    candidate ? move : null,
-    outcome,
-    candidate && move ? describeCubeMove(move) : undefined,
-  );
-  const badge = ui.el.querySelector<HTMLElement>('.mob-tab-badge');
-  if (badge) badge.hidden = !(candidate && move);
+  controls.setCancelTip(cancelTip());
+  controls.setPreviewInfo(candidate, v.outcome, candidate ? describeCubeMove(candidate) : undefined);
+  showTabBadge(candidate !== null);
   syncLayerFocus();
 }
 
@@ -443,14 +311,6 @@ function syncLayerFocus(): void {
   ui.scene.setLayerFocus(active ? (hoverLayer ?? (padMode === 'rotate' ? padSelectedSlice : null)) : null);
 }
 
-function outcomeOf(res: GameState, mover: Player, checked: boolean): Outcome | null {
-  if (res.status === `win:${mover}`) return 'mate';
-  if (res.status === 'win:O' || res.status === 'win:X') return res.winReason === 'notBroken' ? 'notBroken' : 'self';
-  if (res.status === 'draw') return 'limit';
-  if (completedLines(res.board, mover).length > 0) return 'check';
-  return checked ? 'escape' : null;
-}
-
 /**
  * Top bar: 〇 on the left and × on the right (name, hand, clock), the turn status in between.
  * Only 王手 is highlighted; otherwise it simply reads YOUR TURN / CPU TURN / PLAYER n TURN.
@@ -458,51 +318,30 @@ function outcomeOf(res: GameState, mover: Player, checked: boolean): Outcome | n
 function updateHud(): void {
   if (!ui) return;
   const H = t().hud;
-  const playing = gs.status === 'playing';
-  const clock = gameClock();
   for (const p of ['O', 'X'] as const) {
     const el = ui.hud.querySelector<HTMLElement>(`[data-side="${p}"]`);
     if (!el) continue;
-    const n = gs.hand[p];
-    const dots = Array.from({ length: 6 }, (_, i) => `<i class="${i < n ? 'in' : ''}"></i>`).join('');
-    const lv = match.mode === 'cpu' && p !== match.human ? `<small>${levelLabel(match.level)}</small>` : '';
-    el.className = `hud-side ${p.toLowerCase()}${playing && !reviewing && gs.current === p ? ' cur' : ''}`;
+    const s = sideView(p);
+    const dots = Array.from({ length: 6 }, (_, i) => `<i class="${i < s.hand ? 'in' : ''}"></i>`).join('');
+    const lv = s.level ? `<small>${s.level}</small>` : '';
+    el.className = `hud-side ${p.toLowerCase()}${s.turn ? ' cur' : ''}`;
     el.innerHTML = `<span class="hud-chip">${PLAYER_COLORS[p].glyph}</span>
-      <span class="hud-info"><span class="hud-name">${nameOf(p)}${lv}</span>
-        <span class="hud-hand" title="${H.handTip(n)}"><span class="dots">${dots}</span><span class="hud-hand-n">${n > 0 ? H.hand(n) : H.movePhase}</span><span class="hud-hand-s">${H.handShort(n)}</span></span></span>
-      ${clock ? `<span class="hud-clock" data-clock="${p}" title="${H.clockTip}">${icon('timer')}<b></b></span>` : ''}`;
+      <span class="hud-info"><span class="hud-name">${s.name}${lv}</span>
+        <span class="hud-hand" title="${H.handTip(s.hand)}"><span class="dots">${dots}</span><span class="hud-hand-n">${s.hand > 0 ? H.hand(s.hand) : H.movePhase}</span><span class="hud-hand-s">${H.handShort(s.hand)}</span></span></span>
+      ${s.clock ? `<span class="hud-clock" data-clock="${p}" title="${H.clockTip}">${icon('timer')}<b></b></span>` : ''}`;
   }
   const st = ui.hud.querySelector<HTMLElement>('.hud-status');
   if (st) {
-    const s = hudStatus();
-    st.className = `hud-status ${s.cls}`;
-    st.innerHTML = `<span class="hud-main">${s.main}</span><span class="hud-sub">${s.sub}</span>`;
+    const s = statusView();
+    const main = s.text + (s.thinking ? thinkDots : '') + (s.mark ? `<span class="hud-badge">${H.checkBadge}</span>` : '');
+    const who = s.who ? `<span class="hud-who">${s.who}</span>` : '';
+    const steps = s.steps
+      ? `<span class="st ${s.steps.now === 1 ? 'on' : 'done'}">①${s.steps.first}</span><span class="st ${s.steps.now === 1 ? '' : 'on'}">②${s.steps.second}</span>` : '';
+    const ply = s.ply ? `<span class="hud-ply">${s.ply}</span>` : '';
+    st.className = `hud-status ${s.kind}`;
+    st.innerHTML = `<span class="hud-main">${main}</span><span class="hud-sub">${s.note ? `<span>${s.note}</span>` : who + steps + ply}</span>`;
   }
   renderClocks();
-}
-
-function hudStatus(): { main: string; sub: string; cls: string } {
-  const H = t().hud;
-  const ply = `<span class="hud-ply">${H.ply(gs.ply, gs.settings.turnLimit)}</span>`;
-  if (reviewing) return { main: H.reviewing, sub: `<span>${H.reviewingSub}</span>`, cls: 'review' };
-  if (gs.status !== 'playing') return { main: resultText(gs).title, sub: ply, cls: 'over' };
-  const s1 = phase !== 'step2';
-  const steps = `<span class="st ${s1 ? 'on' : 'done'}">①${step1Label()}</span><span class="st ${s1 ? '' : 'on'}">②${H.cube}</span>`;
-  const checked = inCheck(gs);
-  if (isOppTurn()) {
-    const thinking = oppActing() && s1 ? thinkDots : '';
-    // the other side being in check is your 王手: a small mark, not the highlight
-    const badge = checked ? `<span class="hud-badge">${H.checkBadge}</span>` : '';
-    // the CPU is always × (red); an online opponent may be either colour
-    return match.mode === 'online'
-      ? { main: `OPPONENT TURN${thinking}${badge}`, sub: steps + ply, cls: 'turn' }
-      : { main: `CPU TURN${thinking}${badge}`, sub: steps + ply, cls: 'cpu' };
-  }
-  if (checked) {
-    const who = match.mode === 'local' ? `<span class="hud-who">${nameOf(gs.current)}</span>` : '';
-    return { main: H.check, sub: who + steps + ply, cls: 'check' };
-  }
-  return { main: turnName(gs.current), sub: steps + ply, cls: 'turn' };
 }
 
 /** Live clock update in the top bar, without rebuilding it. */
@@ -521,15 +360,8 @@ export function renderClocks(): void {
 }
 
 function onCellHover(i: number | null): void {
-  if (!ui) return;
   if (oppActing()) return; // the other side's turn (its own hover marker may be showing)
-  let ghost: Player | null = null;
-  if (i !== null && !busy && gs.status === 'playing' && gs.board[i] === null
-    && ((phase === 'step1' && canPlaceNow()) || (phase === 'step1-move-from' && selectedFrom !== null))) {
-    ghost = gs.current;
-  }
-  ui.scene.setHover(i, ghost);
-  ui.schematic.setHover(i);
+  pointAt(i, i === null ? null : ghostAt(i));
 }
 
 export function setBusy(b: boolean): void {
@@ -539,8 +371,54 @@ export function setBusy(b: boolean): void {
   ui.controls.setBusy(locked());
   if (b) {
     ui.scene.setTargets([], gs.current);
-    ui.scene.setHover(null, null);
-    ui.schematic.setHover(null);
+    pointAt(null);
   }
   renderStep1Help();
+}
+
+// ── What the course of a game asks for ─────────────────────────────────────
+/** Points at a cell, on the board and on the map (`ghost`: whose piece would go there); null: at none. */
+export function pointAt(i: number | null, ghost: Player | null = null): void {
+  ui?.scene.setHover(i, ghost);
+  ui?.schematic.setHover(i);
+}
+
+/** That cell can't be chosen. */
+export function flashCell(i: number): void {
+  ui?.scene.flashInvalid(i);
+}
+
+/** Shows the piece on that cell as picked up. */
+export function showLifted(i: number): void {
+  ui?.scene.setSelected(i);
+}
+
+/** Step ①, played on the board; done when the piece has landed. */
+export async function showPlace(i: number, mark: Player): Promise<void> {
+  await ui?.scene.animatePlace(i, mark).catch(() => undefined);
+}
+export async function showMove(from: number, to: number, mark: Player): Promise<void> {
+  ui?.scene.setSelected(null);
+  await ui?.scene.animateMove(from, to, mark).catch(() => undefined);
+}
+
+/** The pieces are about to move: the lines of 王手 go. */
+export function clearCheck(): void {
+  ui?.scene.setLabelsVisible(false);
+  ui?.scene.setCheck([]);
+}
+
+/** The cube move, played on the board; `after`: the board it leads to. */
+export async function showCubeMove(move: CubeMove, after: Mark[]): Promise<void> {
+  if (!ui) return;
+  const { scene } = ui;
+  await (move.kind === 'rotate' ? scene.animateRotate(move, after) : scene.animateSlide(move, after)).catch(() => undefined);
+}
+
+/** The winning line(s) of a finished game. */
+export function showWinLines(): void {
+  ui?.scene.showWin(winEntries(gs));
+}
+export function clearWinLines(): void {
+  ui?.scene.clearWin();
 }

@@ -7,9 +7,10 @@ import { NetError, type NetErrorCode } from './onlineApi';
 import { previewConfig } from './onlineStandIn';
 import { showNetError } from './onlineWindows';
 import { tcUsed } from './play/clock';
+import { refresh } from './play/flow';
 import { cancelCpu } from './play/opponent';
 import { oppDropUntil, selfDropUntil } from './play/room';
-import { refresh, ui } from './play/screen';
+import { ui } from './play/screen';
 import { busy, gs, isOppTurn, match, mySide, phase, putGame, reviewing, reviewUntil } from './play/session';
 import { doCubeMove, doMove, doPlace } from './play/turn';
 

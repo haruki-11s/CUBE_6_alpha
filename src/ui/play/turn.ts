@@ -3,20 +3,21 @@ import type { ControlEvent } from '../controls';
 import {
   legalCubeMoves, applyStep1Place, applyStep1Move, resolveAfterCubeMove, movesEqual, completedLines, isMate,
 } from '../../core/game';
-import type { CubeMove, Player } from '../../core/types';
+import type { CubeMove, Player, Axis } from '../../core/types';
 import { sound } from '../sound';
 import { wait } from '../tween';
 import { t } from '../i18n';
+import type { LayerPick } from '../scene3d';
 import { tcEndTurn, tcStart } from './clock';
-import { finishGame, playOn, reviewBoard, startGame, startNextLevel } from './flow';
+import { finishGame, playOn, refresh, reviewBoard, startGame, startNextLevel } from './flow';
 import { announceTurn, toast } from './notices';
 import { showResult } from './result';
 import { onlineAgain } from './room';
-import { refresh, setBusy, ui, updatePreview } from './screen';
+import { clearCheck, flashCell, setBusy, showCubeMove, showMove, showPlace, ui, updatePreview } from './screen';
 import {
   addToLog, busy, canPlaceNow, cpuActing, gs, history, liftPiece, locked, log, logStep1, match, oppActing,
   padSelectedSlice, peekLast, phase, pushHistory, putGame, reviewing, selectedFrom, selectedMove, setHoverLayer,
-  setHoverMove, setPadSelectedSlice, setPeekLast, setSelectedMove, toNextTurn, toStep2,
+  setHoverMove, setPadMode, setPadOpenAxis, setPadSelectedSlice, setPeekLast, setSelectedMove, toNextTurn, toStep2,
 } from './session';
 import { renderTitle } from '../titleScreen';
 
@@ -71,9 +72,8 @@ export function deselectPiece(): void {
 }
 
 function explainInvalid(raw: number): void {
-  if (!ui) return;
   sound.invalid();
-  ui.scene.flashInvalid(raw);
+  flashCell(raw);
   const m = gs.board[raw];
   const T = t().toast;
   if (canPlaceNow()) toast(m ? T.occupied : T.cantPlace, 'warn');
@@ -91,7 +91,7 @@ export async function doPlace(i: number): Promise<void> {
   sound.place(mark);
   const next = applyStep1Place(gs, i);
   logStep1({ kind: 'place', index: i });
-  await u.scene.animatePlace(i, mark).catch(() => undefined);
+  await showPlace(i, mark);
   if (ui !== u) return;
   toStep2(next, i);
   noteOwnLine(mark);
@@ -108,8 +108,7 @@ export async function doMove(from: number, to: number): Promise<void> {
   sound.move(mark); // it lands with the place sound, timed to the animation's touchdown
   const next = applyStep1Move(gs, from, to);
   logStep1({ kind: 'move', from, to });
-  u.scene.setSelected(null);
-  await u.scene.animateMove(from, to, mark).catch(() => undefined);
+  await showMove(from, to, mark);
   if (ui !== u) return;
   toStep2(next, to);
   noteOwnLine(mark);
@@ -137,8 +136,7 @@ export async function doCubeMove(move: CubeMove, fromRoom = false): Promise<void
   setHoverMove(null);
   setPadSelectedSlice(null);
   setBusy(true);
-  u.scene.setLabelsVisible(false);
-  u.scene.setCheck([]); // the pieces are about to move
+  clearCheck(); // the pieces are about to move
   updatePreview();
   const next = resolveAfterCubeMove(gs, move);
   const lastEntry = log[log.length - 1];
@@ -150,13 +148,9 @@ export async function doCubeMove(move: CubeMove, fromRoom = false): Promise<void
 
   await wait(110);
   if (ui !== u) return;
-  if (move.kind === 'rotate') {
-    sound.rotate();
-    await u.scene.animateRotate(move, next.board).catch(() => undefined);
-  } else {
-    sound.slide();
-    await u.scene.animateSlide(move, next.board).catch(() => undefined);
-  }
+  if (move.kind === 'rotate') sound.rotate();
+  else sound.slide();
+  await showCubeMove(move, next.board);
   if (ui !== u) return;
   toNextTurn(next, move);
   if (gs.status !== 'playing') {
@@ -168,6 +162,44 @@ export async function doCubeMove(move: CubeMove, fromRoom = false): Promise<void
   refresh();
   announceTurn();
   tcStart();
+}
+
+// ── Choosing the cube move on the cube pad ─────────────────────────────────
+/** 回転 or 繰越. */
+export function choosePadMode(m: 'rotate' | 'slide'): void {
+  sound.click();
+  setPadMode(m);
+  setHoverMove(null);
+  setHoverLayer(null);
+  refresh();
+}
+
+export function chooseAxis(ax: Axis): void {
+  sound.click();
+  setPadOpenAxis(ax);
+  setPadSelectedSlice(selectedMove?.kind === 'rotate' && selectedMove.axis === ax
+    ? { axis: ax, layer: selectedMove.layer }
+    : null);
+  setHoverLayer(null);
+  refresh();
+}
+
+export function chooseSlice(lp: LayerPick | null): void {
+  sound.click();
+  setPadSelectedSlice(lp);
+  if (lp) setPadOpenAxis(lp.axis);
+  refresh();
+}
+
+export function chooseMove(m: CubeMove): void {
+  if (!selectedMove || !movesEqual(selectedMove, m)) sound.preview();
+  setSelectedMove(m);
+  setHoverMove(null);
+  setPadOpenAxis(m.axis);
+  if (m.kind === 'rotate') {
+    setPadSelectedSlice({ axis: m.axis, layer: m.layer });
+  }
+  refresh();
 }
 
 // ── 取消 ──────────────────────────────────────────────────────────────────────

@@ -1,15 +1,17 @@
-// What appears over the board and goes by itself: GAME START, whose turn it is, short notices.
-import { inCheck } from '../../core/game';
+// What appears over the board: GAME START, whose turn it is, short notices, a lost connection; and the line for screen readers.
 import { sound } from '../sound';
 import { pause } from '../tween';
 import { t } from '../i18n';
-import { PLAYER_COLORS, other } from '../theme';
-import { clockOn, tcStart } from './clock';
-import { refresh, setBusy, ui, type GameUI } from './screen';
-import { canPlaceNow, gs, nameOf, turnName } from './session';
+import { PLAYER_COLORS } from '../theme';
+import { fmtClock } from '../../core/clock';
+import { icon } from '../icons';
+import { oppDropUntil, selfDropUntil } from './room';
+import { ui, type GameUI } from './screen';
+import { gs } from './session';
+import { bannerView } from './view';
 
 /** Frameless large emerald GAME START centered over a translucent blurred backdrop. */
-export async function playStartIntro(u: GameUI, holdTurn: boolean): Promise<void> {
+export async function playStartIntro(u: GameUI): Promise<boolean> {
   const el = u.startSplash;
   el.innerHTML = `
     <div class="start-inner">
@@ -21,36 +23,30 @@ export async function playStartIntro(u: GameUI, holdTurn: boolean): Promise<void
   el.classList.add('show');
   setTimeout(() => { if (ui === u) sound.start(); }, 70);
   await pause(1420);
-  if (ui !== u) return;
+  if (ui !== u) return false;
   el.classList.add('out');
   await pause(460);
-  if (ui !== u) return;
+  if (ui !== u) return false;
   el.classList.remove('show', 'out');
   el.innerHTML = '';
-  if (holdTurn) {
-    clockOn();
-    setBusy(false);
-    refresh();
-    announceTurn();
-    tcStart();
-  }
+  return true;
+}
+
+/** The hidden line for screen readers. */
+export function speak(text: string): void {
+  if (ui) ui.live.textContent = text;
 }
 
 export function announceTurn(): void {
   if (!ui || gs.status !== 'playing') return;
-  const P = PLAYER_COLORS[gs.current];
-  const checked = inCheck(gs);
-  const H = t().hud;
-  const sub = checked ? H.bannerCheck : canPlaceNow() ? H.bannerHand(gs.hand[gs.current]) : H.movePhase;
-  ui.banner.innerHTML = `<div class="banner-inner ${gs.current.toLowerCase()}${checked ? ' check' : ''}"><span class="b-chip">${P.glyph}</span><span class="b-main">${turnName(gs.current)}</span><span class="b-sub">${sub}</span></div>`;
+  const v = bannerView();
+  ui.banner.innerHTML = `<div class="banner-inner ${v.side.toLowerCase()}${v.check ? ' check' : ''}"><span class="b-chip">${PLAYER_COLORS[v.side].glyph}</span><span class="b-main">${v.text}</span><span class="b-sub">${v.sub}</span></div>`;
   ui.banner.classList.remove('show');
   void ui.banner.offsetWidth;
   ui.banner.classList.add('show');
-  ui.live.textContent = checked
-    ? H.liveCheck(nameOf(gs.current), nameOf(other(gs.current)))
-    : H.liveTurn(nameOf(gs.current));
-  if (checked) sound.check();
-  else sound.turn(gs.current);
+  speak(v.spoken);
+  if (v.check) sound.check();
+  else sound.turn(v.side);
 }
 
 /** While the help window is open, notices move left of it (below it if there is no room); otherwise they are centred. */
@@ -84,4 +80,34 @@ export function toast(msg: string, kind: 'info' | 'warn' = 'info'): void {
     el.classList.add('out');
     setTimeout(() => el.remove(), 320);
   }, 2000);
+}
+
+/** The banner (your opponent dropped) and the cover (you dropped), with their countdowns. */
+export function renderNetState(): void {
+  if (!ui) return;
+  const O = t().online;
+  const now = performance.now();
+  const banner = ui.el.querySelector<HTMLElement>('#net-banner');
+  if (banner) {
+    banner.hidden = !oppDropUntil;
+    if (oppDropUntil) {
+      const text = O.oppDropped(fmtClock(oppDropUntil - now));
+      const span = banner.querySelector('span');
+      if (!span) banner.innerHTML = `${icon('wifiOff')}<span>${text}</span>`;
+      else if (span.textContent !== text) span.textContent = text;
+    }
+  }
+  ui.el.classList.toggle('net-alert', !!oppDropUntil);
+  const cover = ui.el.querySelector<HTMLElement>('#net-cover');
+  if (cover) {
+    cover.hidden = !selfDropUntil;
+    if (selfDropUntil) {
+      const text = O.reconnecting(fmtClock(selfDropUntil - now));
+      const left = cover.querySelector<HTMLElement>('[data-left]');
+      if (!left) {
+        cover.innerHTML = `<div class="net-cover-card" role="alert"><span class="net-spin" aria-hidden="true"></span>
+          <b>${icon('wifiOff')}${O.selfDropped}</b><span data-left>${text}</span></div>`;
+      } else if (left.textContent !== text) left.textContent = text;
+    }
+  }
 }

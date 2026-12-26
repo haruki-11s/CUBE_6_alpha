@@ -1,19 +1,13 @@
 // The help windows of steps ① and ②, and the pill under the board.
-import { inCheck, breakingMoves } from '../../core/game';
-import { cellName } from '../../core/notation';
 import { sound } from '../sound';
-import { settings } from '../settings';
 import { icon } from '../icons';
 import { getLang, t } from '../i18n';
 import { thinkDots } from '../parts';
-import { other } from '../theme';
-import { levelLabel } from '../cpuProfile';
 import { placeToasts } from './notices';
 import { ui } from './screen';
-import {
-  busy, canPlaceNow, gs, hintsOn, match, nameOf, oppActing, phase, reviewing, selectedFrom, step1Label,
-} from './session';
+import { canPlaceNow, phase, selectedFrom } from './session';
 import { deselectPiece } from './turn';
+import { helpView, pillView } from './view';
 import { setSetting } from '../prefs';
 
 /** Step ① / ② floating help windows dismissed for the remainder of the current match only. */
@@ -59,38 +53,22 @@ export function renderStep1Help(force = false): void {
   if (!ui) return;
   const host = ui.step1Help;
   const bar = ui.step1Bar;
-  const inStep1 = gs.status === 'playing' && (phase === 'step1' || phase === 'step1-move-from');
-  const inStep2 = gs.status === 'playing' && phase === 'step2' && !reviewing;
 
   // Compact bottom-center stage pill (move-from selection / CPU thinking)
-  if (!inStep1 || busy) {
-    bar.hidden = true;
+  const pill = pillView();
+  bar.hidden = pill === null;
+  if (pill === null) {
     bar.innerHTML = '';
-  } else if (oppActing()) {
-    const label = match.mode === 'cpu' ? levelLabel(match.level) : match.mode === 'online' ? match.found.opponent : '';
-    const msg = match.mode === 'online' ? t().online.oppThinking : t().controls.cpuThinking;
-    bar.hidden = false;
-    bar.innerHTML = `<div class="s1-stage-pill cpu" role="status"><span class="cpu-orb sm" aria-hidden="true"></span><b>${msg}</b>${thinkDots}${label ? `<small>${label}</small>` : ''}</div>`;
-  } else if (phase === 'step1-move-from' && selectedFrom !== null) {
-    const C = t().controls;
-    bar.hidden = false;
-    bar.innerHTML = `<div class="s1-stage-pill pick"><span>${C.selected} <b>${cellName(selectedFrom)}</b></span><button type="button" class="btn sm ghost" data-act="deselect">${C.reselect}<kbd>Esc</kbd></button></div>`;
-    bar.querySelector('[data-act="deselect"]')?.addEventListener('click', () => deselectPiece());
+  } else if (pill.kind === 'opp') {
+    bar.innerHTML = `<div class="s1-stage-pill cpu" role="status"><span class="cpu-orb sm" aria-hidden="true"></span><b>${pill.text}</b>${thinkDots}${pill.who ? `<small>${pill.who}</small>` : ''}</div>`;
   } else {
-    bar.hidden = true;
-    bar.innerHTML = '';
+    const C = t().controls;
+    bar.innerHTML = `<div class="s1-stage-pill pick"><span>${C.selected} <b>${pill.cell}</b></span><button type="button" class="btn sm ghost" data-act="deselect">${C.reselect}<kbd>Esc</kbd></button></div>`;
+    bar.querySelector('[data-act="deselect"]')?.addEventListener('click', () => deselectPiece());
   }
 
-  // Determine active frontmost help step (1 or 2)
-  const step: 1 | 2 | null = oppActing() || busy
-    ? null
-    : inStep1 && settings.showStep1Help && !step1HelpHiddenMatch
-      ? 1
-      : inStep2 && settings.showStep2Help && !step2HelpHiddenMatch
-        ? 2
-        : null;
-
-  if (step === null) {
+  const v = helpView({ 1: step1HelpHiddenMatch, 2: step2HelpHiddenMatch });
+  if (v === null) {
     closeHelp();
     host.hidden = true;
     host.innerHTML = '';
@@ -98,9 +76,8 @@ export function renderStep1Help(force = false): void {
     return;
   }
 
-  const checked = inCheck(gs);
-  const escapes = step === 2 && checked && hintsOn() ? breakingMoves(gs.board, other(gs.current)).length : null;
-  const key = `${step}:${phase}:${canPlaceNow() ? 1 : 0}:${selectedFrom === null ? 0 : 1}:${checked ? 1 : 0}:${escapes ?? ''}:${stepHelpMenuOpen ? 1 : 0}:${getLang()}`;
+  const { step } = v;
+  const key = `${step}:${phase}:${canPlaceNow() ? 1 : 0}:${selectedFrom === null ? 0 : 1}:${v.check ? 1 : 0}:${v.escapes ?? ''}:${stepHelpMenuOpen ? 1 : 0}:${getLang()}`;
   if (!force && key === lastHelpRenderKey && !host.hidden) return;
   lastHelpRenderKey = key;
 
@@ -111,19 +88,9 @@ export function renderStep1Help(force = false): void {
   host.hidden = false;
   host.dataset['step'] = String(step);
 
-  const title = step === 1 ? step1Label() : C.cubeTitle;
-  const checkHtml = checked
-    ? step === 1
-      ? `<div class="check-note" role="alert"><b>${C.check}</b>${C.checkStep1(nameOf(other(gs.current)))}</div>`
-      : `<div class="check-note" role="alert"><b>${C.check}</b>${C.checkStep2(nameOf(other(gs.current)))}${escapes !== null ? `<span class="check-n">${C.escapes(escapes)}</span>` : ''}</div>`
+  const checkHtml = v.check
+    ? `<div class="check-note" role="alert"><b>${C.check}</b>${v.check}${v.escapes !== null ? `<span class="check-n">${C.escapes(v.escapes)}</span>` : ''}</div>`
     : '';
-  const leadHtml = step === 1
-    ? canPlaceNow()
-      ? `<p class="lead">${C.leadPlace}</p>`
-      : selectedFrom === null
-        ? `<p class="lead">${C.leadPickPiece}</p>`
-        : `<p class="lead">${C.leadPickTarget}</p>`
-    : `<p class="lead">${C.helpStep2Lead}</p>`;
 
   const popHtml = stepHelpMenuOpen
     ? `<div class="s1h-pop" role="menu" aria-label="${C.helpDismissTitle}">
@@ -148,11 +115,11 @@ export function renderStep1Help(force = false): void {
       ${popHtml}
       <div class="s1h-head">
         <span class="step-no">${step}</span>
-        <span class="s1h-title" id="s1h-title">${title}</span>
+        <span class="s1h-title" id="s1h-title">${v.title}</span>
         <span class="s1h-badge">${C.helpBadge}</span>
       </div>
       ${checkHtml}
-      ${leadHtml}
+      <p class="lead">${v.lead}</p>
     </section>`;
   placeToasts();
 

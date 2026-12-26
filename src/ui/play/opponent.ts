@@ -8,7 +8,9 @@ import { isModalOpen } from '../modal';
 import { getLang, t } from '../i18n';
 import { CpuClient } from '../cpu';
 import { gameClock, setTcHold, tcPause, tcStart, tcUsed } from './clock';
-import { refresh, ui, updatePreview, type GameUI } from './screen';
+import { refresh } from './flow';
+import { speak } from './notices';
+import { pointAt, showLifted, ui, updatePreview } from './screen';
 import { busy, cpuActing, gs, isOppTurn, match, phase, setCpuActing, setHoverMove, setSelectedMove } from './session';
 import { doCubeMove, doMove, doPlace } from './turn';
 
@@ -31,24 +33,22 @@ export function beginOppTurn(): void {
  * False: the turn goes no further (the game was left, or it is over).
  */
 export async function showOppTurn(
-  u: GameUI, step1: Step1Action | null, cube: CubeMove, pace: Pace, say: (desc: string) => string, alive: () => boolean,
+  step1: Step1Action | null, cube: CubeMove, pace: Pace, say: (desc: string) => string, alive: () => boolean,
 ): Promise<boolean> {
   if (step1) {
     if (step1.kind === 'place') {
-      u.scene.setHover(step1.index, gs.current);
-      u.schematic.setHover(step1.index);
+      pointAt(step1.index, gs.current);
       await wait(pace.place);
       if (!alive()) return false;
-      u.scene.setHover(null, null);
-      u.schematic.setHover(null);
-      u.live.textContent = say(describeStep1(step1, getLang()));
+      pointAt(null);
+      speak(say(describeStep1(step1, getLang())));
       await doPlace(step1.index);
     } else {
-      u.scene.setSelected(step1.from);
+      showLifted(step1.from);
       sound.select();
       await wait(pace.lift);
       if (!alive()) return false;
-      u.live.textContent = say(describeStep1(step1, getLang()));
+      speak(say(describeStep1(step1, getLang())));
       await doMove(step1.from, step1.to);
     }
     if (!alive() || gs.status !== 'playing') return false; // e.g. the clock ran out meanwhile
@@ -56,7 +56,7 @@ export async function showOppTurn(
   setSelectedMove(cube);
   sound.preview();
   updatePreview();
-  u.live.textContent = say(describeMove(cube, getLang()));
+  speak(say(describeMove(cube, getLang())));
   await wait(pace.cube);
   return alive();
 }
@@ -136,7 +136,7 @@ async function runCpuTurn(): Promise<void> {
   if (!decision) { setCpuActing(false); refresh(); return; }
   await hold();
   if (!alive()) return;
-  if (!await showOppTurn(u, step1Done ? null : decision.step1, decision.cube, CPU_PACE, t().hud.liveCpu, alive)) return;
+  if (!await showOppTurn(step1Done ? null : decision.step1, decision.cube, CPU_PACE, t().hud.liveCpu, alive)) return;
   await hold();
   if (!alive()) return;
   setCpuActing(false);

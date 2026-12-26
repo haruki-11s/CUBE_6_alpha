@@ -4,7 +4,6 @@ import type { Player } from '../../core/types';
 import { fmtClock, mainAfterTurn, turnTime, type ClockInfo } from '../../core/clock';
 import { t } from '../i18n';
 import type { ClockSync } from '../../core/protocol';
-import { renderClocks, ui } from './screen';
 import { gs, match } from './session';
 
 // ── Play time (active time only) ────────────────────────────────────────────
@@ -58,7 +57,7 @@ export function resetClocks(): void {
 /** Start / resume the clock of the player to move. */
 export function tcStart(): void {
   // online, the clock keeps running while the page is in the background
-  if (!gameClock() || !ui || tcRunning || tcHold || gs.status !== 'playing' || (document.hidden && match.mode !== 'online')) return;
+  if (!gameClock() || tcRunning || tcHold || gs.status !== 'playing' || (document.hidden && match.mode !== 'online')) return;
   tcSince = performance.now();
   tcRunning = true;
 }
@@ -81,16 +80,13 @@ export function tcEndTurn(p: Player): void {
   tcByoShown = false;
 }
 
-/** The room keeps the time: its clocks replace this screen's. `at`: when its message arrived. */
-export function syncClock(clock: ClockSync, at: number): void {
-  if (match.mode !== 'online') return;
-  const c = match.clock;
+/** Online the room keeps the time: its clocks replace this device's. `at`: when its message arrived. */
+export function takeRoomClock(c: ClockInfo, clock: ClockSync, at: number, running: boolean): void {
   c.left = { O: clock.left.O, X: clock.left.X };
   c.used = clock.used + (performance.now() - at);
   tcSince = performance.now();
-  tcRunning = !!ui && gs.status === 'playing';
+  tcRunning = running;
   tcHold = false;
-  renderClocks();
 }
 
 export function clockFaces(): Record<Player, ClockFace> | null {

@@ -6,7 +6,6 @@ import { fmtClock } from '../../core/clock';
 import { sound } from '../sound';
 import { pause } from '../tween';
 import { openModal, type ModalHandle } from '../modal';
-import { icon } from '../icons';
 import { t } from '../i18n';
 import { thinkDots } from '../parts';
 import { other } from '../theme';
@@ -14,12 +13,12 @@ import { MATE_REVIEW_MS, RECONNECT_MS } from '../../core/online';
 import type { ClockSync, GameSnapshot, Turn } from '../../core/protocol';
 import { NetError, type EndMsg, type GameLink, type MatchFound, type NetErrorCode, type TurnMsg } from '../onlineApi';
 import { announceMatch, openMatching, showNetError } from '../onlineWindows';
-import { syncClock, tcPause } from './clock';
-import { endNow, resumeAfterMate } from './flow';
-import { toast } from './notices';
+import { takeRoomClock, tcPause } from './clock';
+import { endNow, refresh, resumeAfterMate } from './flow';
+import { renderNetState, toast } from './notices';
 import { beginOppTurn, cancelCpu, ONLINE_PACE, showOppTurn } from './opponent';
-import { closeResult, resultModal, showResult, updateResultNote } from './result';
-import { refresh, ui, type GameUI } from './screen';
+import { closeResult, resultModal, showResult, showReviewLeft, updateResultNote } from './result';
+import { clearWinLines, renderClocks, ui, type GameUI } from './screen';
 import {
   busy, endReview, gs, log, match, mySide, phase, putGame, reviewUntil, setCpuActing, setReviewing, setReviewUntil,
   stopGame,
@@ -169,36 +168,6 @@ function setDrop(who: 'opp' | 'self', on: boolean, ms = RECONNECT_MS): void {
   renderNetState();
 }
 
-/** The banner (your opponent dropped) and the cover (you dropped), with their countdowns. */
-function renderNetState(): void {
-  if (!ui) return;
-  const O = t().online;
-  const now = performance.now();
-  const banner = ui.el.querySelector<HTMLElement>('#net-banner');
-  if (banner) {
-    banner.hidden = !oppDropUntil;
-    if (oppDropUntil) {
-      const text = O.oppDropped(fmtClock(oppDropUntil - now));
-      const span = banner.querySelector('span');
-      if (!span) banner.innerHTML = `${icon('wifiOff')}<span>${text}</span>`;
-      else if (span.textContent !== text) span.textContent = text;
-    }
-  }
-  ui.el.classList.toggle('net-alert', !!oppDropUntil);
-  const cover = ui.el.querySelector<HTMLElement>('#net-cover');
-  if (cover) {
-    cover.hidden = !selfDropUntil;
-    if (selfDropUntil) {
-      const text = O.reconnecting(fmtClock(selfDropUntil - now));
-      const left = cover.querySelector<HTMLElement>('[data-left]');
-      if (!left) {
-        cover.innerHTML = `<div class="net-cover-card" role="alert"><span class="net-spin" aria-hidden="true"></span>
-          <b>${icon('wifiOff')}${O.selfDropped}</b><span data-left>${text}</span></div>`;
-      } else if (left.textContent !== text) left.textContent = text;
-    }
-  }
-}
-
 /** Online countdowns, called with the clocks: dropped connections, and the time to check the board after 詰み. */
 export function onlineTick(): void {
   if (!ui || match.mode !== 'online') return;
@@ -211,18 +180,13 @@ export function onlineTick(): void {
     if (me && gs.status === 'playing' && !busy && selfDropUntil && now >= selfDropUntil) endOnline(me, 'disconnect');
   }
   if (reviewUntil) {
-    const text = reviewLeftText();
-    document.querySelectorAll<HTMLElement>('[data-review-left]').forEach(el => { if (el.textContent !== text) el.textContent = text; });
+    showReviewLeft();
     if (now >= reviewUntil && gs.status !== 'playing' && !busy) {
       // the time to check the board is over: the result is final
       endReview();
       showResult();
     }
   }
-}
-
-export function reviewLeftText(): string {
-  return t().online.reviewLeft(Math.max(0, Math.ceil((reviewUntil - performance.now()) / 1000)));
 }
 
 /**
@@ -266,6 +230,13 @@ const sameStep1 = (a: Step1Action, b: Step1Action): boolean =>
   a.kind === 'place' ? b.kind === 'place' && a.index === b.index : b.kind === 'move' && a.from === b.from && a.to === b.to;
 
 const sameTurn = (a: Turn, b: Turn): boolean => sameStep1(a.step1, b.step1) && movesEqual(a.cube, b.cube);
+
+/** The room keeps the time: its clocks replace this screen's. `at`: when its message arrived. */
+function syncClock(clock: ClockSync, at: number): void {
+  if (match.mode !== 'online') return;
+  takeRoomClock(match.clock, clock, at, !!ui && gs.status === 'playing');
+  renderClocks();
+}
 
 /** Listens to the room for the game on screen. */
 export function attachLink(link: GameLink): void {
@@ -353,7 +324,7 @@ async function showRemoteTurn(tm: Turn): Promise<void> {
   if (!u) return;
   const alive = (): boolean => ui === u && match.mode === 'online';
   beginOppTurn();
-  if (!await showOppTurn(u, tm.step1, tm.cube, ONLINE_PACE, t().hud.liveOpp, alive)) {
+  if (!await showOppTurn(tm.step1, tm.cube, ONLINE_PACE, t().hud.liveOpp, alive)) {
     if (alive()) setCpuActing(false); // the game is over
     return;
   }
@@ -469,7 +440,7 @@ function rebuildFrom(s: GameSnapshot): void {
   closeResult();
   putGame({ gameState: state, log: entries });
   setReviewing(false);
-  ui.scene.clearWin();
+  clearWinLines();
   refresh();
 }
 

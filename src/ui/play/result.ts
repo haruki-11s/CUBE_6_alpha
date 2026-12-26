@@ -1,21 +1,16 @@
 // The result window.
-import { winnerOf } from '../../core/game';
-import { fmtClock } from '../../core/clock';
 import { sound } from '../sound';
 import { openModal, type ModalAction, type ModalHandle } from '../modal';
 import { icon } from '../icons';
 import { getLang, t } from '../i18n';
 import { adSlot, fillAds } from '../ads';
-import { fmtTime } from '../parts';
 import { PLAYER_COLORS, other } from '../theme';
 import { HIDDEN_LEVEL, levelLabel } from '../cpuProfile';
-import { currentElapsed } from './clock';
-import { reviewBoard, startGame, startNextLevel } from './flow';
-import { onlineAgain, oppLeft, oppWantsRematch, reviewLeftText } from './room';
-import { refresh, ui } from './screen';
-import {
-  canPlayOn, gs, log, match, mySide, nameOf, nextLevelOf, resultText, reviewing, setReviewing, setSelectedMove,
-} from './session';
+import { refresh, reviewBoard, startGame, startNextLevel } from './flow';
+import { onlineAgain, oppLeft, oppWantsRematch } from './room';
+import { ui } from './screen';
+import { gs, match, nameOf, reviewing, setReviewing, setSelectedMove } from './session';
+import { resultView, reviewLeftText } from './view';
 import { renderTitle } from '../titleScreen';
 
 export let resultModal: ModalHandle | null = null;
@@ -34,37 +29,26 @@ export function showResult(reopen = false, stagedWin = false): void {
   }
   resultModal?.close(true);
   const TR = t().result, TC = t().common;
-  const r = resultText(gs);
-  const winner = winnerOf(gs);
-  const placed = log.filter(e => e.step1.kind === 'place').length;
-  const moved = log.length - placed;
-  const vsCpu = match.mode === 'cpu' ? match : null;
-  const me = mySide();
-  const clocked = match.mode === 'local' ? null : match.clock;
-  // a game that ended during your turn (降参, a lost connection) also spent that turn's time
-  const myLeft = clocked && me
-    ? Math.max(0, clocked.left[me] - (gs.current === me ? clocked.used : 0))
-    : 0;
-  const unlock = vsCpu && justUnlocked
+  const v = resultView();
+  const unlock = match.mode === 'cpu' && justUnlocked
     ? `<div class="unlock" role="status">${icon('zap')}<div><b>${TR.unlockTitle}</b>
         <span>${TR.unlockBody(levelLabel(HIDDEN_LEVEL))}</span></div></div>`
     : '';
   const body = `
-    <div class="result" style="--rc:${r.color}">
+    <div class="result" style="--rc:${v.color}">
       <div class="result-hero">
-        <div class="result-icon">${winner ? `<span class="rchip ${winner.toLowerCase()}">${PLAYER_COLORS[winner].glyph}</span>` : '<span class="rchip draw">＝</span>'}</div>
-        <div class="result-title">${r.title}</div>
+        <div class="result-icon">${v.winner ? `<span class="rchip ${v.winner.toLowerCase()}">${PLAYER_COLORS[v.winner].glyph}</span>` : '<span class="rchip draw">＝</span>'}</div>
+        <div class="result-title">${v.title}</div>
       </div>
       <div class="result-details">
         <div class="result-details-inner">
-          ${r.reason ? `<div class="result-reason">${r.reason}</div>` : ''}
+          ${v.reason ? `<div class="result-reason">${v.reason}</div>` : ''}
           <dl class="stats">
-            <div><dt>${TR.moves}</dt><dd>${gs.ply}</dd></div>
-            ${clocked && me
-              ? `<div><dt>${TR.timeLeft}</dt><dd>${myLeft > 0 || gs.winReason === 'timeout'
-                ? fmtClock(myLeft) : TR.byoyomi}</dd></div>`
-              : `<div><dt>${TR.placedMoved}</dt><dd>${placed}${getLang() === 'ja' ? '／' : ' / '}${moved}</dd></div>`}
-            <div><dt>${TR.elapsed}</dt><dd>${fmtTime(currentElapsed())}</dd></div>
+            <div><dt>${TR.moves}</dt><dd>${v.moves}</dd></div>
+            ${v.timeLeft !== null
+              ? `<div><dt>${TR.timeLeft}</dt><dd>${v.timeLeft}</dd></div>`
+              : `<div><dt>${TR.placedMoved}</dt><dd>${v.placed}${getLang() === 'ja' ? '／' : ' / '}${v.moved}</dd></div>`}
+            <div><dt>${TR.elapsed}</dt><dd>${v.elapsed}</dd></div>
           </dl>
           ${unlock}
           ${resultNote()}
@@ -80,8 +64,8 @@ export function showResult(reopen = false, stagedWin = false): void {
       onClick: () => { if (match.mode === 'online') setTimeout(onlineAgain, 0); else startGame(); },
     },
   ];
-  if (nextLevelOf()) actions.push({ label: TC.nextLevel, kind: 'ghost', onClick: () => { startNextLevel(); } });
-  const aside = canPlayOn()
+  if (v.nextLevel) actions.push({ label: TC.nextLevel, kind: 'ghost', onClick: () => { startNextLevel(); } });
+  const aside = v.review
     ? `<div class="aside-head">${icon('eye')}<b>${TR.reviewHead}</b>${match.mode === 'online'
         ? `<span class="review-timer" data-review-left>${reviewLeftText()}</span>` : ''}</div>
       <p>${TR.reviewBody(nameOf(other(gs.current)))}</p>
@@ -104,6 +88,22 @@ export function showResult(reopen = false, stagedWin = false): void {
     sound.secret(0.5);
     justUnlocked = false;
   }
+}
+
+/** The second half of a win or loss: around the big words, the window with the figures and the buttons appears. */
+export function revealResult(): void {
+  const m = resultModal;
+  if (!m) return;
+  m.el.classList.remove('win-stage1');
+  m.el.classList.add('win-stage2');
+  const review = m.aside?.querySelector<HTMLButtonElement>('[data-act="review"]');
+  setTimeout(() => { if (resultModal === m) review?.focus({ preventScroll: true }); }, 240);
+}
+
+/** Online, after you were mated: the seconds left to check the board, in the result window and in the panel. */
+export function showReviewLeft(): void {
+  const text = reviewLeftText();
+  document.querySelectorAll<HTMLElement>('[data-review-left]').forEach(el => { if (el.textContent !== text) el.textContent = text; });
 }
 
 export function closeResult(): void {
