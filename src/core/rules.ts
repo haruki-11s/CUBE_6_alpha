@@ -136,6 +136,11 @@ export function resolveAfterCubeMove(state: GameState, move: CubeMove): GameStat
   return newState;
 }
 
+/** Who has won; null while the game goes on, and after a draw. */
+export function winnerOf(state: GameState): Player | null {
+  return state.status === 'win:O' ? 'O' : state.status === 'win:X' ? 'X' : null;
+}
+
 // ---- Full turn helper ----
 
 export function applyFullTurn(state: GameState, step1: Step1Action, cubeMove: CubeMove): GameState {

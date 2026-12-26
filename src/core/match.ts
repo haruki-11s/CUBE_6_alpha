@@ -14,7 +14,7 @@
  */
 import type { GameState, Player, Step1Action, CubeMove, WinReason } from './types';
 import { initialGameState } from './board';
-import { applyStep1Move, applyStep1Place, legalMoves, legalPlacements, resolveAfterCubeMove } from './rules';
+import { applyStep1Move, applyStep1Place, legalMoves, legalPlacements, resolveAfterCubeMove, winnerOf } from './rules';
 import { mainAfterTurn } from './clock';
 import { MATE_REVIEW_MS, ONLINE_CLOCK, RECONNECT_MS } from './online';
 import type { ClockSync, GameSnapshot, GameOut, MatchEnd, MatchKind, MatchMsg, Turn } from './protocol';
@@ -95,10 +95,6 @@ export interface JudgeReport { room: string; game: number; ply: number; board: G
 
 function freshState(): GameState {
   return { ...initialGameState(), current: 'O', settings: { turnLimit: null } };
-}
-
-function winnerOf(s: GameState): Player | null {
-  return s.status === 'win:O' ? 'O' : s.status === 'win:X' ? 'X' : null;
 }
 
 export class Match {

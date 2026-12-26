@@ -3,7 +3,7 @@ import { Schematic, type SchematicState } from './schematic';
 import { Controls, type ClockFace, type ControlEvent, type Outcome } from './controls';
 import {
   initialGameState, legalPlacements, legalMoves, legalCubeMoves, allCubeMoves,
-  applyStep1Place, applyStep1Move, resolveAfterCubeMove, applyFullTurn,
+  applyStep1Place, applyStep1Move, resolveAfterCubeMove, applyFullTurn, winnerOf,
   applyCubeMove, movePermutation, movesEqual, completedLines,
   inCheck, checkLines, breakingMoves, isMate,
 } from '../core/game';
@@ -28,10 +28,11 @@ import { icon, type IconName } from './icons';
 import { rulesHTML } from './rules';
 import { getLang, isLang, LANGS, setLang, t, type Lang } from './i18n';
 import { adSlot, adsOn, fillAds } from './ads';
+import { choiceButtons, levelMeter, onChoice, thinkDots } from './parts';
 import { APP_VERSION, PLAYER_COLORS, other } from './theme';
 import { CpuClient } from './cpu';
 import {
-  NORMAL_LEVELS, HIDDEN_LEVEL, levelLabel, loadProgress, recordResult, resetRecords, type GameResult,
+  HIDDEN_LEVEL, levelLabel, loadProgress, openLevels, recordResult, resetRecords, type GameResult,
 } from './cpuProfile';
 import {
   formatRoomCode, isRoomCode, MATE_REVIEW_MS, normalizeRoomCode, ONLINE_CLOCK, rankingPeriod, RECONNECT_MS, timeUntil,
@@ -568,15 +569,13 @@ function showOnline(name: string): void {
 function showRecords(note?: string): void {
   const R = t().records;
   const prog = loadProgress();
-  const levels: CpuLevel[] = prog.unlocked ? [...NORMAL_LEVELS, HIDDEN_LEVEL] : [...NORMAL_LEVELS];
   const rate = (w: number, n: number): string => (n ? `${Math.round((w / n) * 100)}%` : '—');
   let tw = 0, tl = 0, td = 0;
-  const rows = levels.map(l => {
-    const bars = Array.from({ length: 6 }, (_, i) => `<i class="${i < l ? 'on' : ''}"></i>`).join('');
+  const rows = openLevels(prog).map(l => {
     const r = prog.records[l];
     tw += r.w; tl += r.l; td += r.d;
     return `<tr class="${l === HIDDEN_LEVEL ? 'secret' : ''}">
-      <th scope="row"><span class="rec-lv"><span class="lv-num">Lv.${l}</span><span class="lv-meter" aria-hidden="true">${bars}</span></span></th>
+      <th scope="row"><span class="rec-lv"><span class="lv-num">Lv.${l}</span>${levelMeter(l)}</span></th>
       <td>${r.w}</td><td>${r.l}</td><td>${r.d}</td><td class="rate">${rate(r.w, r.w + r.l + r.d)}</td></tr>`;
   }).join('');
   const hasAny = tw + tl + td > 0;
@@ -631,8 +630,6 @@ function confirmResetRecordsStep2(): void {
 // ═══════════════════════════════ Online ════════════════════════════════════
 // Each step closes its window before the next one opens (windows are never stacked).
 
-const dots = '<span class="think-dots" aria-hidden="true"><i></i><i></i><i></i></span>';
-
 /** The buttons of a window are disabled while it waits; the last one shows what is going on. */
 function setActionsBusy(m: ModalHandle, on: boolean, label = ''): void {
   const btns = [...m.el.querySelectorAll<HTMLButtonElement>('.modal-actions .btn')];
@@ -641,7 +638,7 @@ function setActionsBusy(m: ModalHandle, on: boolean, label = ''): void {
   if (!main) return;
   if (on) {
     main.dataset['label'] = main.dataset['label'] ?? main.textContent ?? '';
-    main.innerHTML = `${label}${dots}`;
+    main.innerHTML = `${label}${thinkDots}`;
   } else if (main.dataset['label'] !== undefined) {
     main.textContent = main.dataset['label'];
   }
@@ -744,7 +741,7 @@ function openMatching(): void {
   body.className = 'net-search';
   body.innerHTML = `
     <div class="net-radar" aria-hidden="true"><i></i><i></i><i></i><span>${icon('shuffle')}</span></div>
-    <p class="net-status" role="status">${O.searching}${dots}</p>
+    <p class="net-status" role="status">${O.searching}${thinkDots}</p>
     <p class="net-time" data-elapsed>0:00</p>
     <div class="net-chips"><span>${icon('timer')}${O.ruleClock}</span><span class="ranked">${icon('trophy')}${O.ranked}</span></div>
     <p class="net-me">${O.yourName(online.profile()?.name ?? '')}</p>`;
@@ -794,7 +791,7 @@ function openCodeCreate(): void {
     <p class="net-lead">${O.codeShowLead}</p>
     <div class="code-show"><span class="code-big" data-code>– – –</span>
       <button type="button" class="btn sm" data-act="copy" disabled>${icon('copy')}${O.copy}</button></div>
-    <p class="net-status" role="status">${O.waiting}${dots}</p>
+    <p class="net-status" role="status">${O.waiting}${thinkDots}</p>
     <p class="net-expire" data-expire>&nbsp;</p>
     <p class="net-note">${icon('trophy')}${O.unranked}</p>`;
   let tick = 0;
@@ -947,7 +944,7 @@ function openRanking(kind: RankingKind): void {
   body.className = 'ranking';
   body.innerHTML = `
     <div class="seg full rank-kind" role="radiogroup" aria-label="${R.kindAria}">
-      ${(['daily', 'weekly'] as const).map(k => `<button type="button" role="radio" data-k="${k}" aria-checked="${k === cur}">${R[k]}</button>`).join('')}
+      ${choiceButtons<RankingKind>([['daily', R.daily], ['weekly', R.weekly]], cur)}
     </div>
     <div class="rank-meta"><span data-period>&nbsp;</span><span class="rank-reset" data-reset></span></div>
     <div class="rank-body" data-body></div>
@@ -980,7 +977,7 @@ function openRanking(kind: RankingKind): void {
   };
   const load = (): void => {
     const my = ++seq;
-    listEl.innerHTML = `<p class="rank-loading">${R.loading}${dots}</p>`;
+    listEl.innerHTML = `<p class="rank-loading">${R.loading}${thinkDots}</p>`;
     mineEl.innerHTML = '';
     online.ranking(cur).then(
       d => { if (my === seq) render(d); },
@@ -991,15 +988,11 @@ function openRanking(kind: RankingKind): void {
       },
     );
   };
-  body.querySelectorAll<HTMLButtonElement>('.rank-kind button').forEach(b => {
-    b.addEventListener('click', () => {
-      const k = b.dataset['k'] as RankingKind;
-      if (k === cur) return;
-      cur = k;
-      body.querySelectorAll('.rank-kind button').forEach(x => x.setAttribute('aria-checked', String(x === b)));
-      sound.click();
-      load();
-    });
+  onChoice(body.querySelector('.rank-kind') as HTMLElement, v => {
+    if (v === cur) return;
+    cur = v as RankingKind;
+    sound.click();
+    load();
   });
   openModal({
     title: R.title, subtitle: R.tag, content: body, className: 'ranking-modal',
@@ -1023,7 +1016,7 @@ function requestRematch(prev: MatchFound, link: GameLink): void {
   if (oppLeft) { showRematchLeft(); return; }
   const m = openModal({
     title: O.rematchTitle, subtitle: O.rematchTag, className: 'net-modal',
-    content: `<div class="net-wait"><span class="cpu-orb" aria-hidden="true"></span><div><b>${O.rematchWaiting}</b>${dots}<small>${prev.opponent}</small></div></div>`,
+    content: `<div class="net-wait"><span class="cpu-orb" aria-hidden="true"></span><div><b>${O.rematchWaiting}</b>${thinkDots}<small>${prev.opponent}</small></div></div>`,
     actions: [{ label: O.stop, kind: 'ghost' }],
     // stopped waiting: the request is taken back
     onClose: () => { if (rematchWait) { rematchWait = null; link.withdraw(); } },
@@ -1186,7 +1179,7 @@ async function waitForOpponentReview(u: GameUI): Promise<'final' | 'playOn' | 'g
   const st: { how: 'final' | 'playOn' | 'gone' | null } = { how: null };
   reviewWait = how => { st.how = how; };
   waitModal = openModal({
-    content: `<div class="net-wait"><span class="cpu-orb" aria-hidden="true"></span><div><b>${O.oppReviewing}</b>${dots}
+    content: `<div class="net-wait"><span class="cpu-orb" aria-hidden="true"></span><div><b>${O.oppReviewing}</b>${thinkDots}
       <small data-opp-review>${O.oppReviewLeft(fmtClock(MATE_REVIEW_MS))}</small></div></div>`,
     className: 'net-modal wait-modal', closable: false,
   });
@@ -1690,19 +1683,16 @@ function requestNewGame(m: MatchInfo): void {
 /** CPU game setup: strength (level 6 only once unlocked), who moves first and the clock. */
 function openCpuSetup(): void {
   const S = t().cpuSetup;
-  const prog = loadProgress();
   // The grid has six places. Until the hidden level is unlocked, the one next to Lv.5 stays empty:
   // that gap and the six-part bar are the only hints, so nothing here may name the level.
-  const levels: CpuLevel[] = prog.unlocked ? [...NORMAL_LEVELS, HIDDEN_LEVEL] : [...NORMAL_LEVELS];
+  const levels = openLevels(loadProgress());
   let level: CpuLevel = levels.includes(settings.cpuLevel) ? settings.cpuLevel : 1;
   let order: CpuOrder = settings.cpuOrder;
   let clockSel: ClockPreset = settings.cpuClock;
-  const card = (l: CpuLevel): string => {
-    const bars = Array.from({ length: 6 }, (_, i) => `<i class="${i < l ? 'on' : ''}"></i>`).join('');
-    return `<button type="button" role="radio" class="lv-card${l === HIDDEN_LEVEL ? ' secret' : ''}" data-lv="${l}" aria-checked="${l === level}">
-      <span class="lv-num">Lv.${l}</span><span class="lv-meter" aria-hidden="true">${bars}</span>
+  const card = (l: CpuLevel): string =>
+    `<button type="button" role="radio" class="lv-card${l === HIDDEN_LEVEL ? ' secret' : ''}" data-v="${l}" aria-checked="${l === level}">
+      <span class="lv-num">Lv.${l}</span>${levelMeter(l)}
     </button>`;
-  };
   const body = document.createElement('div');
   body.className = 'cpu-setup';
   body.innerHTML = `
@@ -1713,16 +1703,16 @@ function openCpuSetup(): void {
     <section>
       <h3>${S.order}</h3>
       <div class="seg full order" role="radiogroup" aria-label="${S.orderAria}" data-seg="order">
-        ${([['human', S.first], ['cpu', S.second], ['random', t().common.random]] as [CpuOrder, string][])
-          .map(([v, l]) => `<button type="button" role="radio" data-v="${v}" aria-checked="${v === order}">${l}</button>`).join('')}
+        ${choiceButtons<CpuOrder>([['human', S.first], ['cpu', S.second], ['random', t().common.random]], order)}
       </div>
       <p class="setup-note">${S.sides}</p>
     </section>
     <section>
       <h3>${S.clock}</h3>
       <div class="seg full" role="radiogroup" aria-label="${S.clock}" data-seg="clock">
-        ${(['3m30s', '3m10s', 'off'] as ClockPreset[])
-          .map(v => `<button type="button" role="radio" data-v="${v}" aria-checked="${v === clockSel}">${v === 'off' ? S.clockOff : presetLabel(v, getLang())}</button>`).join('')}
+        ${choiceButtons<ClockPreset>([
+          ['3m30s', presetLabel('3m30s', getLang())], ['3m10s', presetLabel('3m10s', getLang())], ['off', S.clockOff],
+        ], clockSel)}
       </div>
       <p class="setup-note" data-clock-note></p>
     </section>`;
@@ -1734,24 +1724,13 @@ function openCpuSetup(): void {
       : S.clockNote(CLOCK_PRESETS[clockSel].mainMs / 60000, CLOCK_PRESETS[clockSel].byoyomiMs / 1000);
   };
   syncClockNote();
-  body.querySelectorAll<HTMLButtonElement>('.lv-card').forEach(b => {
-    b.addEventListener('pointerenter', () => sound.hover());
-    b.addEventListener('click', () => {
-      level = Number(b.dataset['lv']) as CpuLevel;
-      body.querySelectorAll('.lv-card').forEach(x => x.setAttribute('aria-checked', String(x === b)));
-      sound.select();
-    });
-  });
-  body.querySelectorAll<HTMLElement>('.seg').forEach(g => {
-    g.querySelectorAll<HTMLButtonElement>('button').forEach(b => {
-      b.addEventListener('click', () => {
-        if (g.dataset['seg'] === 'clock') { clockSel = b.dataset['v'] as ClockPreset; syncClockNote(); }
-        else order = b.dataset['v'] as CpuOrder;
-        g.querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', String(x === b)));
-        sound.click();
-      });
-    });
-  });
+  body.querySelectorAll('.lv-card').forEach(b => b.addEventListener('pointerenter', () => sound.hover()));
+  onChoice(body.querySelector('.lv-grid') as HTMLElement, v => { level = Number(v) as CpuLevel; sound.select(); });
+  body.querySelectorAll<HTMLElement>('.seg').forEach(g => onChoice(g, v => {
+    if (g.dataset['seg'] === 'clock') { clockSel = v as ClockPreset; syncClockNote(); }
+    else order = v as CpuOrder;
+    sound.click();
+  }));
   openModal({
     title: S.title, subtitle: S.tag,
     content: body,
@@ -2190,11 +2169,8 @@ function isPickable(i: number): boolean {
 }
 
 function winEntries(state: GameState): { line: Line; player: Player }[] {
-  if (state.status === 'win:O' || state.status === 'win:X') {
-    const p: Player = state.status === 'win:O' ? 'O' : 'X';
-    return completedLines(state.board, p).map(line => ({ line, player: p }));
-  }
-  return [];
+  const p = winnerOf(state);
+  return p ? completedLines(state.board, p).map(line => ({ line, player: p })) : [];
 }
 
 /** 王手: the opponent's lines that the player to move has to break this turn. */
@@ -2227,7 +2203,7 @@ function hintsOn(): boolean {
 /** The next stronger CPU level (level 6 once unlocked), if there is one. */
 function nextLevelOf(): CpuLevel | null {
   if (match.mode !== 'cpu' || gs.status !== `win:${match.human}`) return null;
-  const levels: CpuLevel[] = loadProgress().unlocked ? [...NORMAL_LEVELS, HIDDEN_LEVEL] : [...NORMAL_LEVELS];
+  const levels = openLevels(loadProgress());
   const i = levels.indexOf(match.level);
   return i >= 0 && i < levels.length - 1 ? levels[i + 1] : null;
 }
@@ -2240,8 +2216,8 @@ function turnName(p: Player): string {
 
 /** "YOU WIN" / "CPU WIN" / "YOU LOSE" / "PLAYER 1 WIN" / "DRAW", with a short note only for the unusual endings. */
 function resultText(state: GameState): { title: string; reason: string; color: string } {
-  if (state.status === 'win:O' || state.status === 'win:X') {
-    const w: Player = state.status === 'win:O' ? 'O' : 'X';
+  const w = winnerOf(state);
+  if (w) {
     const title = match.mode === 'cpu' ? (w === match.human ? 'YOU WIN' : 'CPU WIN')
       : match.mode === 'online' ? (w === match.found.me ? 'YOU WIN' : 'YOU LOSE')
       : `${nameOf(w)} WIN`;
@@ -2391,7 +2367,7 @@ function renderStep1Help(force = false): void {
     const label = match.mode === 'cpu' ? levelLabel(match.level) : match.mode === 'online' ? match.found.opponent : '';
     const msg = match.mode === 'online' ? t().online.oppThinking : t().controls.cpuThinking;
     bar.hidden = false;
-    bar.innerHTML = `<div class="s1-stage-pill cpu" role="status"><span class="cpu-orb sm" aria-hidden="true"></span><b>${msg}</b><span class="think-dots" aria-hidden="true"><i></i><i></i><i></i></span>${label ? `<small>${label}</small>` : ''}</div>`;
+    bar.innerHTML = `<div class="s1-stage-pill cpu" role="status"><span class="cpu-orb sm" aria-hidden="true"></span><b>${msg}</b>${thinkDots}${label ? `<small>${label}</small>` : ''}</div>`;
   } else if (phase === 'step1-move-from' && selectedFrom !== null) {
     const C = t().controls;
     bar.hidden = false;
@@ -2686,7 +2662,7 @@ function hudStatus(): { main: string; sub: string; cls: string } {
   const steps = `<span class="st ${s1 ? 'on' : 'done'}">①${step1Label()}</span><span class="st ${s1 ? '' : 'on'}">②${H.cube}</span>`;
   const checked = inCheck(gs);
   if (isOppTurn()) {
-    const thinking = oppActing() && s1 ? '<span class="think-dots"><i></i><i></i><i></i></span>' : '';
+    const thinking = oppActing() && s1 ? thinkDots : '';
     // the other side being in check is your 王手: a small mark, not the highlight
     const badge = checked ? `<span class="hud-badge">${H.checkBadge}</span>` : '';
     // the CPU is always × (red); an online opponent may be either colour
@@ -3277,13 +3253,16 @@ function onControlEvent(e: ControlEvent): void {
 }
 
 // ── Toggles ────────────────────────────────────────────────────────────────
+/** Sound off: its own sound still plays, so the mute comes after it (setSetting would cut it short). */
+function turnSoundOff(): void {
+  settings = { ...settings, sound: false };
+  saveSettings(settings);
+  sound.playOffThenMute();
+  if (ui) syncTopButtons();
+}
 function toggleSound(): void {
-  const next = !settings.sound;
-  if (!next) {
-    settings = { ...settings, sound: false };
-    saveSettings(settings);
-    sound.playOffThenMute();
-    if (ui) syncTopButtons();
+  if (settings.sound) {
+    turnSoundOff();
   } else {
     setSetting('sound', true);
     sound.unlock();
@@ -3418,7 +3397,7 @@ function showResult(reopen = false, stagedWin = false): void {
   resultModal?.close(true);
   const TR = t().result, TC = t().common;
   const r = resultText(gs);
-  const winner: Player | null = gs.status === 'win:O' ? 'O' : gs.status === 'win:X' ? 'X' : null;
+  const winner = winnerOf(gs);
   const placed = log.filter(e => e.step1.kind === 'place').length;
   const moved = log.length - placed;
   const vsCpu = match.mode === 'cpu' ? match : null;
@@ -3516,8 +3495,7 @@ function showSettings(note?: string): void {
   const body = document.createElement('div');
   body.className = `settings${net ? ' has-online' : ''}`;
   const seg = <T extends string>(name: string, opts: [T, string][], cur: T): string =>
-    `<div class="seg" role="radiogroup" data-seg="${name}">${opts.map(([v, l]) =>
-      `<button type="button" role="radio" data-v="${v}" aria-checked="${v === cur}">${l}</button>`).join('')}</div>`;
+    `<div class="seg" role="radiogroup" data-seg="${name}">${choiceButtons(opts, cur)}</div>`;
   body.innerHTML = `
     <section class="set-card sound">
       <h3>${icon('soundOn')}${S.sound}</h3>
@@ -3547,10 +3525,7 @@ function showSettings(note?: string): void {
     inp.addEventListener('change', () => {
       const k = inp.dataset['k'] as 'sound' | 'showSymbols' | 'showHints' | 'showStep1Help' | 'showStep2Help' | 'autoScroll' | 'explode';
       if (k === 'sound' && !inp.checked) {
-        settings = { ...settings, sound: false };
-        saveSettings(settings);
-        sound.playOffThenMute();
-        if (ui) syncTopButtons();
+        turnSoundOff();
       } else {
         // turned on again, a help window also comes back in the game that had hidden it
         if (k === 'showStep1Help' && inp.checked) step1HelpHiddenMatch = false;
@@ -3564,16 +3539,11 @@ function showSettings(note?: string): void {
   const vol = body.querySelector<HTMLInputElement>('input[data-k="volume"]');
   vol?.addEventListener('input', () => setSetting('volume', Number(vol.value) / 100));
   vol?.addEventListener('change', () => { sound.unlock(); sound.place('O'); });
-  body.querySelectorAll<HTMLElement>('.seg').forEach(g => {
-    g.querySelectorAll<HTMLButtonElement>('button').forEach(b => {
-      b.addEventListener('click', () => {
-        g.querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', String(x === b)));
-        const v = b.dataset['v'];
-        if (g.dataset['seg'] === 'animSpeed') { setSetting('animSpeed', v as AnimSpeed); sound.click(); }
-        else { setSetting('firstPlayer', v as FirstPlayer); sound.click(); }
-      });
-    });
-  });
+  body.querySelectorAll<HTMLElement>('.seg').forEach(g => onChoice(g, v => {
+    if (g.dataset['seg'] === 'animSpeed') setSetting('animSpeed', v as AnimSpeed);
+    else setSetting('firstPlayer', v as FirstPlayer);
+    sound.click();
+  }));
   const sel = body.querySelector<HTMLSelectElement>('select[data-k="turnLimit"]');
   sel?.addEventListener('change', () => { setSetting('turnLimit', sel.value ? Number(sel.value) : null); sound.click(); });
 

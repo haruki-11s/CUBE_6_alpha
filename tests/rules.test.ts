@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   legalPlacements, legalMoves, legalCubeMoves,
   applyStep1Place, applyFullTurn,
-  resolveAfterCubeMove,
+  resolveAfterCubeMove, winnerOf,
   inCheck, checkLines, breakingMoves, isMate,
 } from '../src/core/rules';
 import { applyCubeMove } from '../src/core/cube';
@@ -184,6 +184,16 @@ describe('turn limit', () => {
     const after1 = applyStep1Place(s, 0);
     const result = resolveAfterCubeMove(after1, { kind: 'slide', axis: 'X', dir: 'forward' });
     expect(result.status).toBe('playing');
+  });
+});
+
+describe('winnerOf', () => {
+  it('names the winner, and nobody while the game goes on or after a draw', () => {
+    const s = initialGameState();
+    expect(winnerOf(s)).toBeNull();
+    expect(winnerOf({ ...s, status: 'win:O' })).toBe('O');
+    expect(winnerOf({ ...s, status: 'win:X' })).toBe('X');
+    expect(winnerOf({ ...s, status: 'draw' })).toBeNull();
   });
 });
 
