@@ -53,3 +53,6 @@ export function tween(ms: number, onUpdate: (t: number) => void, easing: Easing 
 export function wait(ms: number): Promise<void> {
   return new Promise(r => setTimeout(r, ms * speed));
 }
+
+/** A wait that the animation speed does not change. */
+export const pause = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms));

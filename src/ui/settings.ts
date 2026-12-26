@@ -92,3 +92,12 @@ export function loadSettings(): Settings {
 export function saveSettings(s: Settings): void {
   try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage unavailable */ }
 }
+
+/** The settings in use. */
+export let settings: Settings = loadSettings();
+
+/** Changes one of them and stores it; prefs.ts applies it to what is on screen. */
+export function changeSetting<K extends keyof Settings>(k: K, v: Settings[K]): void {
+  settings = { ...settings, [k]: v };
+  saveSettings(settings);
+}

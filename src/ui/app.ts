@@ -19,16 +19,16 @@ import {
 import { sound } from './sound';
 import { describeCubeMove, renderCubePad } from './cubePad';
 import {
-  loadSettings, saveSettings, SPEED_MULT, TURN_LIMITS,
+  changeSetting, settings, SPEED_MULT, TURN_LIMITS,
   type Settings, type AnimSpeed, type FirstPlayer, type CpuOrder,
 } from './settings';
-import { setAnimSpeed, wait } from './tween';
+import { pause, setAnimSpeed, wait } from './tween';
 import { openModal, isModalOpen, type ModalAction, type ModalHandle } from './modal';
 import { icon, type IconName } from './icons';
 import { rulesHTML } from './rules';
 import { getLang, isLang, LANGS, setLang, t, type Lang } from './i18n';
 import { adSlot, adsOn, fillAds } from './ads';
-import { choiceButtons, levelMeter, onChoice, thinkDots } from './parts';
+import { choiceButtons, fmtTime, levelMeter, onChoice, thinkDots } from './parts';
 import { APP_VERSION, PLAYER_COLORS, other } from './theme';
 import { CpuClient } from './cpu';
 import {
@@ -85,7 +85,6 @@ interface GameUI {
 
 // ── App state ──────────────────────────────────────────────────────────────
 let root: HTMLElement;
-let settings: Settings = loadSettings();
 let ui: GameUI | null = null;
 let title: { stop: () => void } | null = null;
 
@@ -161,7 +160,6 @@ let rematchWait: { found: (f: MatchFound) => void; left: () => void } | null = n
 let oppLeft = false;
 /** Your opponent asks for a rematch (合言葉). */
 let oppWantsRematch = false;
-const pause = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms));
 
 let elapsed = 0;
 let clockStart = 0;
@@ -225,6 +223,16 @@ function putGame(g: {
   selectedMove = null;
   hoverMove = null;
   padSelectedSlice = null;
+}
+
+/** A new game screen: no cube move is being chosen (the cube pad stays on 回転 or 繰越, as it was). */
+function resetChoice(): void {
+  selectedMove = null;
+  hoverMove = null;
+  peekLast = false;
+  hoverLayer = null;
+  padSelectedSlice = null;
+  padOpenAxis = null;
 }
 
 /** Picks up one of your pieces to move it, or (null) puts it down again. */
@@ -297,8 +305,7 @@ function resetMatch(played = 0): void {
   resetPlayTime(played);
   recorded = null;
   justUnlocked = false;
-  reviewing = false;
-  reviewUntil = 0;
+  endReview();
   resetHelp();
   resetRoom();
 }
@@ -322,10 +329,6 @@ function currentElapsed(): number {
 function resetPlayTime(ms: number): void {
   elapsed = ms;
   clockRunning = false;
-}
-function fmtTime(ms: number): string {
-  const s = Math.floor(ms / 1000);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
 // ── 持ち時間: main time, then 秒読み for every turn; running out loses ──────
@@ -445,8 +448,7 @@ function applySettings(): void {
 }
 
 function setSetting<K extends keyof Settings>(k: K, v: Settings[K]): void {
-  settings = { ...settings, [k]: v };
-  saveSettings(settings);
+  changeSetting(k, v);
   applySettings();
 }
 
@@ -1886,9 +1888,8 @@ function renderGame(holdForIntro = false): boolean {
   teardownTitle();
   teardownGame();
   busy = holdForIntro;
-  hoverMove = null;
-  selectedMove = null;
-  peekLast = false;
+  resetChoice();
+  padCamUpdater = null;
   confirmShownPly = -1;
   readyCpu();
   resetClocks();
@@ -1991,10 +1992,6 @@ function renderGame(holdForIntro = false): boolean {
     live: el.querySelector('#live') as HTMLElement,
   };
 
-  hoverLayer = null;
-  padSelectedSlice = null;
-  padOpenAxis = null;
-  padCamUpdater = null;
   scene.onCellClick = (i, raw) => onCellClick(i, raw);
   scene.onCellHover = i => onCellHover(i);
   scene.onCameraFrame = () => {
@@ -2035,52 +2032,7 @@ function renderGame(holdForIntro = false): boolean {
   });
   // shown while the final board is being checked (.game.reviewing)
   el.querySelector('[data-act="back-result"]')?.addEventListener('click', () => showResult(true));
-  resetLayout();
-  el.querySelectorAll<HTMLButtonElement>('.mob-tabs [data-mob-tab]').forEach(b => {
-    b.addEventListener('click', () => {
-      const nextTab = b.dataset['mobTab'] as 'ctl' | 'sch';
-      if (mobTab === nextTab) return;
-      sound.click();
-      mobTab = nextTab;
-      syncMobileTabs();
-    });
-  });
-  const setPcMapExpanded = (exp: boolean): void => {
-    pcMapExpanded = exp;
-    el.dataset['pcMapExp'] = String(pcMapExpanded);
-    const zBtn = el.querySelector<HTMLButtonElement>('[data-sch-zoom]');
-    if (zBtn) zBtn.setAttribute('aria-expanded', String(pcMapExpanded));
-  };
-  // after a click the map's button lets go of the focus, so that Enter keeps meaning "confirm"
-  const dropFocus = (e: MouseEvent): void => { if (e.detail > 0) (document.activeElement as HTMLElement | null)?.blur(); };
-  const schEl = el.querySelector<HTMLElement>('#schematic');
-  const isPcMiniStage = (): boolean =>
-    el.dataset['pcPhase'] === 'step2'
-    && window.matchMedia('(min-width: 761px)').matches;
-  // Clicking anywhere on the mini board map during Step 2 expands it smoothly
-  schEl?.addEventListener('click', e => {
-    if (!isPcMiniStage()) return;
-    if (!pcMapExpanded) {
-      e.stopPropagation();
-      e.preventDefault();
-      sound.click();
-      setPcMapExpanded(true);
-      dropFocus(e);
-    }
-  }, true);
-  el.querySelector<HTMLButtonElement>('[data-sch-zoom]')?.addEventListener('click', e => {
-    e.stopPropagation();
-    if (!isPcMiniStage()) return;
-    sound.click();
-    setPcMapExpanded(!pcMapExpanded);
-    dropFocus(e);
-  });
-  el.querySelector<HTMLButtonElement>('[data-pc-mini-slot]')?.addEventListener('click', e => {
-    if (!pcMapExpanded) return;
-    sound.click();
-    setPcMapExpanded(false);
-    dropFocus(e);
-  });
+  wireLayout(el);
 
   applySettings();
   refresh();
@@ -2367,6 +2319,21 @@ function closeHelp(): void {
   lastHelpRenderKey = '';
 }
 
+/** Esc: the small menu over the help window's × closes, if it is open. */
+function closeHelpMenu(): boolean {
+  if (!stepHelpMenuOpen) return false;
+  stepHelpMenuOpen = false;
+  sound.click();
+  renderStep1Help(true);
+  return true;
+}
+
+/** Turned on again in the settings, a help window also comes back in the game that had hidden it. */
+function unhideHelp(step: 1 | 2): void {
+  if (step === 1) step1HelpHiddenMatch = false;
+  else step2HelpHiddenMatch = false;
+}
+
 /** Renders the frontmost Step ① / ② help window (with compact × popover) and stage Step ① pill. */
 function renderStep1Help(force = false): void {
   if (!ui) return;
@@ -2511,11 +2478,57 @@ function renderStep1Help(force = false): void {
   }
 }
 
-function resetLayout(): void {
+/** A new game screen: the tabs and the board map start as they always do, and their buttons work. */
+function wireLayout(el: HTMLElement): void {
   mobTab = 'ctl';
   lastMobKey = '';
   pcMapExpanded = false;
   lastPcPhaseKey = '';
+  el.querySelectorAll<HTMLButtonElement>('.mob-tabs [data-mob-tab]').forEach(b => {
+    b.addEventListener('click', () => {
+      const nextTab = b.dataset['mobTab'] as 'ctl' | 'sch';
+      if (mobTab === nextTab) return;
+      sound.click();
+      mobTab = nextTab;
+      syncMobileTabs();
+    });
+  });
+  const setExpanded = (exp: boolean): void => {
+    pcMapExpanded = exp;
+    el.dataset['pcMapExp'] = String(pcMapExpanded);
+    const zBtn = el.querySelector<HTMLButtonElement>('[data-sch-zoom]');
+    if (zBtn) zBtn.setAttribute('aria-expanded', String(pcMapExpanded));
+  };
+  // after a click the map's button lets go of the focus, so that Enter keeps meaning "confirm"
+  const dropFocus = (e: MouseEvent): void => { if (e.detail > 0) (document.activeElement as HTMLElement | null)?.blur(); };
+  const schEl = el.querySelector<HTMLElement>('#schematic');
+  const isPcMiniStage = (): boolean =>
+    el.dataset['pcPhase'] === 'step2'
+    && window.matchMedia('(min-width: 761px)').matches;
+  // Clicking anywhere on the mini board map during Step 2 expands it smoothly
+  schEl?.addEventListener('click', e => {
+    if (!isPcMiniStage()) return;
+    if (!pcMapExpanded) {
+      e.stopPropagation();
+      e.preventDefault();
+      sound.click();
+      setExpanded(true);
+      dropFocus(e);
+    }
+  }, true);
+  el.querySelector<HTMLButtonElement>('[data-sch-zoom]')?.addEventListener('click', e => {
+    e.stopPropagation();
+    if (!isPcMiniStage()) return;
+    sound.click();
+    setExpanded(!pcMapExpanded);
+    dropFocus(e);
+  });
+  el.querySelector<HTMLButtonElement>('[data-pc-mini-slot]')?.addEventListener('click', e => {
+    if (!pcMapExpanded) return;
+    sound.click();
+    setExpanded(false);
+    dropFocus(e);
+  });
 }
 
 function syncMobileTabs(phaseCheck = false): void {
@@ -3263,8 +3276,7 @@ function onControlEvent(e: ControlEvent): void {
 // ── Toggles ────────────────────────────────────────────────────────────────
 /** Sound off: its own sound still plays, so the mute comes after it (setSetting would cut it short). */
 function turnSoundOff(): void {
-  settings = { ...settings, sound: false };
-  saveSettings(settings);
+  changeSetting('sound', false);
   sound.playOffThenMute();
   if (ui) syncTopButtons();
 }
@@ -3302,12 +3314,7 @@ function onKey(e: KeyboardEvent): void {
   switch (k) {
     case 'Escape':
       if (oppActing()) break;
-      if (stepHelpMenuOpen) {
-        stepHelpMenuOpen = false;
-        sound.click();
-        renderStep1Help(true);
-        break;
-      }
+      if (closeHelpMenu()) break;
       if (reviewing) { if (!busy) releaseSelection(); }
       else if (phase === 'step2') handleStep2Cancel();
       else deselectPiece();
@@ -3540,9 +3547,8 @@ function showSettings(note?: string): void {
       if (k === 'sound' && !inp.checked) {
         turnSoundOff();
       } else {
-        // turned on again, a help window also comes back in the game that had hidden it
-        if (k === 'showStep1Help' && inp.checked) step1HelpHiddenMatch = false;
-        if (k === 'showStep2Help' && inp.checked) step2HelpHiddenMatch = false;
+        if (k === 'showStep1Help' && inp.checked) unhideHelp(1);
+        if (k === 'showStep2Help' && inp.checked) unhideHelp(2);
         setSetting(k, inp.checked);
         sound.unlock();
         sound.toggle(inp.checked);
