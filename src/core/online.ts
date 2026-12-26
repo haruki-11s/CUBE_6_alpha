@@ -42,7 +42,6 @@ export function rankByWins<T extends { wins: number }>(entries: readonly T[]): A
 export const RANKING_SIZE = 100;
 
 // ── 合言葉: a 6-digit number one player makes and the other types in ──
-export const ROOM_CODE_LENGTH = 6;
 /** How long a code waits for the second player. */
 export const ROOM_CODE_TTL_MS = 10 * 60_000;
 

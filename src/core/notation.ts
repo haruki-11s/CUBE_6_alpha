@@ -1,9 +1,5 @@
-import type { Axis, CubeMove, Lang, Player, Step1Action } from './types';
+import type { Axis, CubeMove, Lang, Step1Action } from './types';
 import { fromIndex } from './board';
-
-export function playerSymbol(p: Player): string {
-  return p === 'O' ? '〇' : '×';
-}
 
 export function cellName(i: number): string {
   const [x, y, z] = fromIndex(i);

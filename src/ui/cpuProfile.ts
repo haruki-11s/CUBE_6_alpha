@@ -37,6 +37,11 @@ function empty(): Progress {
   return { records, unlocked: false };
 }
 
+/** The levels on offer: 1–5, and the hidden one once it is unlocked. */
+export function openLevels(p: Progress): CpuLevel[] {
+  return p.unlocked ? [...NORMAL_LEVELS, HIDDEN_LEVEL] : [...NORMAL_LEVELS];
+}
+
 export function loadProgress(): Progress {
   const p = empty();
   try {

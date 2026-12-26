@@ -1,7 +1,6 @@
 import type { Mark, CubeMove, GameState, Player, Step1Action, WinReason } from './types';
 import { countOnBoard } from './board';
 import { applyCubeMove } from './cube';
-export { invertMove } from './cube';
 import { checkBothWin, completedLines, type Line } from './lines';
 
 /*
@@ -135,6 +134,11 @@ export function resolveAfterCubeMove(state: GameState, move: CubeMove): GameStat
     return { ...newState, status: 'draw', winReason: 'turnLimit' };
   }
   return newState;
+}
+
+/** Who has won; null while the game goes on, and after a draw. */
+export function winnerOf(state: GameState): Player | null {
+  return state.status === 'win:O' ? 'O' : state.status === 'win:X' ? 'X' : null;
 }
 
 // ---- Full turn helper ----

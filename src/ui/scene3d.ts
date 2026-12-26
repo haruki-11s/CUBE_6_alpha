@@ -525,38 +525,6 @@ export class Scene3D {
     };
   }
 
-  /** Projects a cube-unit point (cell centers at -1..+1, outer face at ±1.5) to stage pixels. */
-  projectUnit(ux: number, uy: number, uz: number): { x: number; y: number; z: number } {
-    const w = this.canvas.clientWidth || 1, h = this.canvas.clientHeight || 1;
-    this.v1.set(ux * this.spacing, uy * this.spacing, uz * this.spacing).project(this.camera);
-    return {
-      x: ((this.v1.x + 1) / 2) * w,
-      y: ((1 - this.v1.y) / 2) * h,
-      z: this.v1.z,
-    };
-  }
-
-  /** Screen-space unit direction vectors of +X, +Y, +Z (dx right, dy down) and dot product toward camera. */
-  getAxisScreenVectors(): Record<Axis, { dx: number; dy: number; len: number; towardCam: number }> {
-    const o = this.projectUnit(0, 0, 0);
-    const camDir = this.camera.position.clone().normalize();
-    const out = {} as Record<Axis, { dx: number; dy: number; len: number; towardCam: number }>;
-    for (const a of AXES) {
-      const av = axisVec(a);
-      const p = this.projectUnit(av.x, av.y, av.z);
-      const vx = p.x - o.x, vy = p.y - o.y;
-      const len = Math.hypot(vx, vy) || 1;
-      out[a] = { dx: vx / len, dy: vy / len, len, towardCam: av.dot(camDir) };
-    }
-    return out;
-  }
-
-  /** Returns the current edge-label anchor signs for an axis (`[b, c]` on the two orthogonal axes). */
-  getLabelAnchor(a: Axis, k: number): { x: number; y: number; z: number } {
-    const p = this.labelPos(a, k, new THREE.Vector3());
-    return { x: p.x / this.spacing, y: p.y / this.spacing, z: p.z / this.spacing };
-  }
-
   /** Live tactile drag preview: rotates a slice or shifts the cube by fraction (-1..1). */
   setDragPreview(move: RotateMove | SlideMove | null, frac: number): void {
     if (this.animating > 0) return;
@@ -928,10 +896,6 @@ export class Scene3D {
     disposeTree(this.check.group, this.shared);
     this.check = null;
   }
-
-  // ═══════════════════════════════ Animations ══════════════════════════════
-
-  get isAnimating(): boolean { return this.animating > 0; }
 
   async animatePlace(index: number, mark: Player): Promise<void> {
     this.animating++;

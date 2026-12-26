@@ -7,7 +7,7 @@
  * (the user's call, 2026-11-27). Accidental clicks are designed out by placement alone:
  *  - every slot has a fixed size, so nothing moves when an ad arrives;
  *  - no ad sits beside the board or the game's buttons: phones get no banner during play, and
- *    a PC gets one only above the top bar (see style.css, "Ads");
+ *    a PC gets one only above the top bar (see styles/ads.css);
  *  - the result window keeps a wide gap between its ad and its buttons, and it opens only after
  *    the finished board has been still for a moment (finishGame), so no tap meant for the board
  *    can land on it.

@@ -1,9 +1,14 @@
 import { afterEach, describe, it, expect } from 'vitest';
-import styleCss from '../src/style.css?raw';
+import styleEntry from '../src/style.css?raw';
 import { adMode, adSlot, adsOn } from '../src/ui/ads';
 import { setLang } from '../src/ui/i18n';
 
-/** The declarations of every rule in style.css whose selector names `cls`. */
+const parts = import.meta.glob<string>('../src/styles/*.css', { query: '?raw', import: 'default', eager: true });
+const imported = [...styleEntry.matchAll(/^@import '\.(\/styles\/[\w-]+\.css)';$/gm)].map(m => `../src${m[1]}`);
+/** The whole stylesheet: style.css is a list of its parts, in order. */
+const styleCss = imported.map(f => parts[f]).join('\n');
+
+/** The declarations of every rule in the stylesheet whose selector names `cls`. */
 function rulesFor(cls: string): string[] {
   const css = styleCss.replace(/\/\*[\s\S]*?\*\//g, '');
   return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(m => m[1].includes(cls)).map(m => m[2]);
@@ -17,6 +22,12 @@ describe('ad slots', () => {
     expect(adMode('?ads=on')).toBe('off');
     expect(adMode('?ads=preview')).toBe('preview');
     expect(adsOn('off')).toBe(false);
+  });
+
+  it('are checked against the whole stylesheet: style.css names each of its parts once', () => {
+    expect(Object.keys(parts).length).toBeGreaterThan(10);
+    expect([...imported].sort()).toEqual(Object.keys(parts).sort());
+    for (const css of Object.values(parts)) expect(css.length).toBeGreaterThan(0);
   });
 
   it('render nothing while off, so the layout stays as it is', () => {

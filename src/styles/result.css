@@ -1,0 +1,87 @@
+/* Sculpted Result Modal (+ Seamless Frameless-Hero -> Card-Window 2-Stage Reveal) */
+.modal-backdrop:has(.result-modal) {
+  background: rgba(11, 15, 24, .60);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  transition: opacity .34s ease;
+}
+.result-modal { text-align: center; width: min(500px, 100%); }
+.result { --rc: #e8eef6; display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 6px; }
+.result-hero {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  transition: transform .58s var(--ease-out);
+}
+.result-icon { animation: popIn .4s var(--ease-back) both; }
+.rchip { width: 64px; height: 64px; font-size: 2rem; box-shadow: inset 0 2px 4px rgba(255, 255, 255, .35), 0 10px 28px rgba(0, 0, 0, .42); }
+.rchip.o { background: radial-gradient(circle at 35% 30%, #7cb3ff, #3b82f6 64%); }
+.rchip.x { background: radial-gradient(circle at 35% 30%, #ff8095, #e54861 64%); }
+.rchip.draw { background: var(--key); color: var(--text); border: 1px solid var(--line-2); }
+.result-title {
+  font-family: var(--font-headline); font-size: 2.1rem; font-weight: 800; letter-spacing: .04em; color: var(--text);
+  margin-top: 6px; animation: fadeUp .36s .06s var(--ease-out) both;
+  transition: text-shadow .44s ease;
+}
+.result-details { width: 100%; }
+.result-details-inner { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
+.result-reason { font-size: .78rem; font-weight: 700; padding: .16rem .8rem; border-radius: 999px; background: var(--panel-2); color: var(--text-2); animation: fadeUp .36s .1s var(--ease-out) both; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; margin-top: 12px; animation: fadeUp .36s .14s var(--ease-out) both; }
+.stats div { padding: .6rem .5rem; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); }
+.stats dt { font-size: .72rem; font-weight: 600; color: var(--text-2); margin-bottom: 2px; }
+.stats dd { font-family: var(--font-mono-hud); font-size: 1.08rem; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; }
+/* Stage 1: Frameless hero centered over blurred backdrop (like GAME START — no card window yet) */
+.modal-backdrop .result-modal.win-stage1 {
+  background: transparent; border-color: transparent; box-shadow: none; transform: none;
+  transition: background .46s ease, border-color .46s ease, box-shadow .48s ease;
+}
+.result-modal.win-stage1 .result-hero {
+  transform: translateY(84px) scale(1.16);
+  animation: resultHeroIn .52s var(--ease-out) both;
+}
+.modal-stack > .result-modal.win-stage1 .result-hero { transform: translateY(144px) scale(1.16); }
+.result-modal.win-stage1 .result-icon,
+.result-modal.win-stage1 .result-title { animation: none; }
+.result-modal.win-stage1 .result-title {
+  text-shadow: 0 0 28px rgba(232, 238, 246, .28), 0 8px 26px rgba(0, 0, 0, .58);
+}
+.result-modal.win-stage1 .result-details,
+.result-modal.win-stage1 .modal-actions {
+  opacity: 0; transform: translateY(10px); visibility: hidden;
+}
+.result-modal.win-stage1 .result-reason,
+.result-modal.win-stage1 .stats,
+.result-modal.win-stage1 .unlock { animation: none; }
+.result-modal.win-stage1 .modal-x { opacity: 0; visibility: hidden; }
+.result-modal.win-stage1 + .modal-aside {
+  opacity: 0; transform: translateY(10px); visibility: hidden;
+}
+/* Stage 2: Backdrop stays steady; card window materializes cleanly around rising hero */
+.modal-backdrop .result-modal.win-stage2 {
+  background: var(--panel); border-color: var(--line-2); box-shadow: var(--shadow); transform: none;
+  transition: background .46s ease, border-color .46s ease, box-shadow .48s ease;
+}
+.result-modal.win-stage2 .modal-x {
+  opacity: 1; pointer-events: auto; transition: opacity .36s .22s ease;
+}
+.result-modal.win-stage2 .result-hero { transform: none; }
+.result-modal.win-stage2 .result-icon,
+.result-modal.win-stage2 .result-title { animation: none; }
+.result-modal.win-stage2 .result-details {
+  opacity: 1; transform: none;
+  transition: opacity .42s .16s ease, transform .48s .14s var(--ease-out);
+}
+.result-modal.win-stage2 .modal-actions {
+  opacity: 1; transform: none; pointer-events: auto;
+  transition: opacity .40s .24s ease, transform .46s .22s var(--ease-out);
+}
+.result-modal.win-stage2 + .modal-aside {
+  opacity: 1; transform: none; pointer-events: auto;
+  transition: opacity .42s .30s ease, transform .48s .28s var(--ease-out);
+}
+.result-modal.win-stage2 .result-reason,
+.result-modal.win-stage2 .stats { animation: none; }
+.result-modal.reopen .result-icon,
+.result-modal.reopen .result-title,
+.result-modal.reopen .result-reason,
+.result-modal.reopen .stats,
+.result-modal.reopen .result-note { animation: none; }
+.result-modal .modal-actions { justify-content: center; }
+.result-modal .modal-actions .btn { min-width: 7.5em; }

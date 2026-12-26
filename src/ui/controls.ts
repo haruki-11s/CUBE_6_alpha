@@ -4,6 +4,7 @@ import { describeMove, shortMove, describeStep1, layerHint } from '../core/notat
 import type { LogEntry } from '../core/save';
 import { PLAYER_COLORS } from './theme';
 import { icon } from './icons';
+import { thinkDots } from './parts';
 import { getLang, t } from './i18n';
 
 /** What a previewed cube move would do, from the mover's side. */
@@ -21,7 +22,6 @@ export type ControlEvent =
   | { type: 'peekLast'; on: boolean }
   | { type: 'axisSwitch'; axis: Axis }
   | { type: 'toggleLog'; open: boolean }
-  | { type: 'deselectPiece' }
   | { type: 'showResult' }
   /** 「盤面を確認する」 after 詰み. */
   | { type: 'review' }
@@ -129,7 +129,7 @@ export class Controls {
     const el = document.createElement('section');
     el.className = 'card confirm-card cpu-move';
     el.innerHTML = `
-      <div class="sel-label empty">${this.remote ? t().online.oppChoosing : t().controls.cpuChoosing}<span class="think-dots"><i></i><i></i><i></i></span></div>
+      <div class="sel-label empty">${this.remote ? t().online.oppChoosing : t().controls.cpuChoosing}${thinkDots}</div>
       <div class="outcome" hidden></div>`;
     this.selLabel = el.querySelector<HTMLElement>('.sel-label');
     this.outcomeEl = el.querySelector<HTMLElement>('.outcome');

@@ -1,0 +1,104 @@
+/* Stage Step ① Status Pill (Move-From Selection / CPU Thinking) */
+.stage-step1-bar {
+  position: absolute; left: 50%; bottom: 56px; transform: translateX(-50%); z-index: 5;
+  max-width: calc(100% - 24px); pointer-events: none;
+}
+.stage-step1-bar[hidden] { display: none; }
+.s1-stage-pill {
+  pointer-events: auto; display: inline-flex; align-items: center; gap: 10px;
+  padding: 7px 12px 7px 14px; border-radius: 999px;
+  background: rgba(21, 27, 40, .92); border: 1px solid var(--turn-g);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--elev-2); font-size: .8rem; color: var(--text);
+  animation: cardIn .18s var(--ease-out);
+}
+.s1-stage-pill.cpu { border-color: var(--line-2); padding: 7px 14px 7px 10px; gap: 8px; }
+.s1-stage-pill.cpu b { font-size: .8rem; font-weight: 700; color: var(--text); }
+.s1-stage-pill.cpu small { font-size: .7rem; color: var(--text-3); padding-left: 6px; border-left: 1px solid var(--line); }
+.cpu-orb.sm { width: 18px; height: 18px; }
+.cpu-orb.sm::after { inset: -3px; border-width: 1.5px; }
+
+/* Frontmost Step ① / ② Help Window (Anchored Between Battle Stage & Right Panel) */
+.step1-help-layer {
+  position: fixed; inset: 0; z-index: 85;
+  pointer-events: none;
+}
+.step1-help-layer[hidden] { display: none; }
+.step1-help-card {
+  position: fixed; pointer-events: auto; overflow: visible;
+  width: min(286px, calc(100vw - 24px));
+  padding: 13px 15px 13px; border-radius: 15px;
+  background: rgba(20, 26, 40, .96);
+  border: 1px solid rgba(176, 194, 224, .36);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, .58), inset 0 1px 0 rgba(255, 255, 255, .08);
+  display: flex; flex-direction: column; gap: 7px;
+  transition: right .18s var(--ease-out), top .18s var(--ease-out), bottom .18s var(--ease-out);
+  animation: cardIn .18s var(--ease-out);
+}
+.step1-help-card .s1h-x {
+  top: 10px; right: 10px; width: 28px; height: 28px; border-radius: 8px;
+}
+.step1-help-card .s1h-x .ico { width: 14px; height: 14px; }
+.s1h-head {
+  display: flex; align-items: center; gap: .42rem; padding-right: 34px;
+}
+.s1h-title {
+  font-size: .84rem; font-weight: 800; color: var(--text); letter-spacing: .01em;
+}
+.s1h-badge {
+  font-size: .6rem; font-weight: 700; letter-spacing: .06em;
+  padding: .08rem .46rem; border-radius: 999px;
+  color: #bfdbfe; background: rgba(37, 65, 118, .32); border: 1px solid rgba(147, 197, 253, .36);
+}
+.step1-help-card .check-note { margin-bottom: 0; font-size: .74rem; padding: .42rem .58rem; }
+.step1-help-card .lead { font-size: .78rem; line-height: 1.56; color: var(--text-2); }
+.step1-help-card .lead small { display: inline-block; margin-top: 2px; font-size: .71rem; color: var(--text-3); }
+
+.if-panel-below { display: none; }
+
+/* Compact Popover Menu Anchored Directly Over the × Button (No Full-Screen Backdrop) */
+.s1h-pop {
+  position: absolute; top: 6px; right: 6px; z-index: 8;
+  width: 222px; padding: 8px; border-radius: 13px;
+  background: rgba(18, 24, 36, .98);
+  border: 1px solid rgba(191, 219, 254, .38);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .68), inset 0 1px 0 rgba(255, 255, 255, .09);
+  display: flex; flex-direction: column; gap: 5px;
+  transform-origin: top right;
+  animation: menuIn .15s var(--ease-out);
+}
+.s1h-pop-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 1px 2px 4px 5px; border-bottom: 1px solid var(--line);
+  font-size: .68rem; font-weight: 700; color: var(--text-3); letter-spacing: .04em;
+}
+.s1h-pop-x {
+  width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px;
+  border: 1px solid rgba(176, 194, 224, .24); background: rgba(34, 43, 60, .86); color: var(--text-2);
+  transition: background .14s, color .14s, border-color .14s;
+}
+.s1h-pop-x .ico { width: 12px; height: 12px; }
+.s1h-pop-x:hover { background: #edf2f9; border-color: #ffffff; color: #131720; }
+.s1h-pop-btn {
+  width: 100%; text-align: left;
+  display: flex; flex-direction: column; gap: 1px;
+  padding: 7px 9px; border-radius: 9px;
+  border: 1px solid var(--line); background: rgba(31, 39, 56, .84); color: var(--text);
+  transition: background .14s, border-color .14s, color .14s;
+}
+.s1h-pop-btn b { font-size: .76rem; font-weight: 700; color: inherit; }
+.s1h-pop-btn small { font-size: .65rem; line-height: 1.35; color: var(--text-3); transition: color .14s; }
+.s1h-pop-btn:hover, .s1h-pop-btn:focus-visible {
+  background: #edf2f9; border-color: #ffffff; color: #131720; outline: none;
+}
+.s1h-pop-btn:hover small, .s1h-pop-btn:focus-visible small { color: #334155; }
+.log li { display: flex; align-items: center; gap: .42rem; font-size: .74rem; color: var(--text-2); padding: 3px 6px; border-radius: 7px; }
+.log li:nth-child(odd) { background: rgba(0, 0, 0, .18); }
+.log li.empty { color: var(--text-3); }
+.lg-n { width: 1.8em; text-align: right; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.lg-p { font-weight: 800; } .lg-p.o { color: var(--o-l); } .lg-p.x { color: var(--x-l); }
+.lg-s { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log .chip { font-size: .66rem; min-width: 2.6em; }
+.lg-res { font-size: .64rem; color: var(--check); font-weight: 700; }
+.controls-panel.busy .op-axes { opacity: .52; }

@@ -1,0 +1,33 @@
+/* Records & Pause */
+.records-modal { width: min(520px, 100%); }
+.records { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.records th, .records td { padding: .58rem .5rem; border-bottom: 1px solid var(--line); text-align: center; font-variant-numeric: tabular-nums; }
+.records thead th { font-size: .72rem; font-weight: 700; color: var(--text-3); }
+.records thead th:first-child, .records tbody th, .records tfoot th { text-align: left; }
+.records td { font-weight: 600; color: var(--text); }
+.records td.rate { color: var(--accent); }
+.records tfoot th, .records tfoot td { border-bottom: 0; border-top: 1px solid var(--line-2); font-weight: 800; color: var(--text); }
+.rec-lv { display: inline-flex; align-items: center; gap: .7rem; }
+.records tr.secret .lv-num { color: var(--ax-z); display: inline-flex; align-items: center; gap: .3rem; }
+.records tr.secret .lv-meter i.on { background: var(--ax-z); }
+.records-note { margin-top: 10px; font-size: .76rem; color: var(--text-3); }
+.records-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line);
+}
+.records-foot .records-note { margin-top: 0; }
+.records-foot .btn { flex: none; }
+.records-status { margin-top: 8px; padding: 0; }
+.pause-sum { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.pause-sum span { display: inline-flex; align-items: center; gap: .3rem; padding: .16rem .68rem; border-radius: 999px; font-size: .74rem; font-weight: 600; color: var(--text-2); border: 1px solid var(--line); background: var(--panel-2); }
+.pause-sum .ico { width: 13px; height: 13px; }
+.pause-note { display: flex; align-items: center; gap: .4rem; font-size: .78rem; color: var(--text-3); }
+.pause-note .ico { width: 14px; height: 14px; color: var(--ok); }
+.unlock {
+  margin-top: 12px; display: flex; align-items: center; gap: .75rem; text-align: left; width: 100%;
+  padding: .8rem 1rem; border-radius: 14px; border: 1px solid rgba(158, 134, 247, .38);
+  background: rgba(158, 134, 247, .12); animation: unlockIn .5s .2s var(--ease-out) both;
+}
+.unlock .ico { width: 26px; height: 26px; flex: none; color: var(--ax-z); }
+.unlock b { display: block; color: #ddd6fe; }
+.unlock span { font-size: .8rem; color: var(--text-2); }

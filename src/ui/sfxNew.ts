@@ -3,7 +3,10 @@
  * Calm near-future board-game acoustics — sculpted aerodynamic motion, obsidian/ceramic
  * tactile contacts, poised crystalline harmonies, unified chronometer countdown, and balanced dynamics.
  */
-import { ANIM, arch, cubicSpeed, moveLanding, roundSpeed, type Sfx, type SfxSpec, type Side } from './sfx';
+import {
+  ANIM, arch, coef, cubicSpeed, glide, moveLanding, rng, roundSpeed, Svf, tailFade,
+  type Sfx, type SfxSpec, type Side,
+} from './sfx';
 
 export type ExtraSfxId = 'winReveal' | 'loseReveal' | 'warn5' | 'tick10';
 
@@ -15,54 +18,12 @@ const NOTE = {
   A5: 880, B5: 987.77, C6: 1046.5, Cs6: 1108.73, D6: 1174.66, E6: 1318.51, Fs6: 1479.98,
   A6: 1760, B6: 1975.53, Cs7: 2217.46, D7: 2349.32, E7: 2637.02, Fs7: 2959.96,
 } as const;
-
-function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-const glide = (a: number, b: number, x: number): number => a * Math.pow(b / a, Math.min(1, Math.max(0, x)));
 const decayStep = (tau: number, sr: number): number => Math.exp(-1 / (tau * sr));
 
 function panGains(p: number): [number, number] {
   if (p === 0) return [1, 1];
   const a = (Math.max(-1, Math.min(1, p)) + 1) * Math.PI / 4;
   return [Math.SQRT2 * Math.cos(a), Math.SQRT2 * Math.sin(a)];
-}
-
-function tailFade(i: number, n: number): number {
-  const s = n * 0.88;
-  return i < s ? 1 : 0.5 + 0.5 * Math.cos(Math.PI * (i - s) / (n - s));
-}
-
-interface Coef { k: number; a1: number; a2: number; a3: number }
-function coef(fc: number, q: number, sr: number): Coef {
-  const g = Math.tan(Math.PI * Math.min(fc, sr * 0.45) / sr), k = 1 / q, a1 = 1 / (1 + g * (g + k));
-  return { k, a1, a2: g * a1, a3: g * g * a1 };
-}
-
-class Svf {
-  private s1 = 0;
-  private s2 = 0;
-  lp = 0;
-  bp = 0;
-  hp = 0;
-  tick(x: number, c: Coef): void {
-    const v3 = x - this.s2;
-    const v1 = c.a1 * this.s1 + c.a2 * v3;
-    const v2 = this.s2 + c.a2 * this.s1 + c.a3 * v3;
-    this.s1 = 2 * v1 - this.s1;
-    this.s2 = 2 * v2 - this.s2;
-    this.lp = v2;
-    this.bp = c.k * v1;
-    this.hp = x - c.k * v1 - v2;
-  }
 }
 
 class Mix {

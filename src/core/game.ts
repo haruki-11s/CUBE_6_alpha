@@ -1,8 +1,8 @@
 export { initialGameState } from './board';
 export {
   legalPlacements, legalMoves, legalCubeMoves, allCubeMoves, applyFullTurn,
-  applyStep1Place, applyStep1Move, resolveAfterCubeMove, canPlace,
+  applyStep1Place, applyStep1Move, resolveAfterCubeMove, winnerOf,
   inCheck, checkLines, breakingMoves, isMate,
 } from './rules';
-export { applyCubeMove, movePermutation, moveKey, movesEqual, invertMove } from './cube';
-export { checkWinner, checkBothWin, completedLines } from './lines';
+export { applyCubeMove, movePermutation, movesEqual } from './cube';
+export { completedLines } from './lines';
