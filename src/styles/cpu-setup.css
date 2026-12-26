@@ -4,10 +4,6 @@
 .think-dots i:nth-child(2) { animation-delay: .15s; }
 .think-dots i:nth-child(3) { animation-delay: .3s; }
 .lg-who { font-size: .62rem; font-weight: 600; padding: .04rem .38rem; border-radius: 5px; background: var(--panel-2); color: var(--text-2); white-space: nowrap; }
-.cpu-card { border-color: var(--turn-g); background: linear-gradient(155deg, var(--turn-a), var(--panel) 62%); }
-.cpu-think { display: flex; align-items: center; gap: .85rem; padding: .2rem 0; }
-.cpu-think b { font-size: .9rem; color: var(--text); }
-.cpu-think small { display: block; font-size: .74rem; margin-top: 2px; }
 .cpu-orb {
   position: relative; width: 32px; height: 32px; flex: none; border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, var(--turn-l), var(--turn) 65%);

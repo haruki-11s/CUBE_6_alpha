@@ -21,7 +21,6 @@ export type ControlEvent =
   | { type: 'peekLast'; on: boolean }
   | { type: 'axisSwitch'; axis: Axis }
   | { type: 'toggleLog'; open: boolean }
-  | { type: 'deselectPiece' }
   | { type: 'showResult' }
   /** 「盤面を確認する」 after 詰み. */
   | { type: 'review' }

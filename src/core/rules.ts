@@ -1,7 +1,6 @@
 import type { Mark, CubeMove, GameState, Player, Step1Action, WinReason } from './types';
 import { countOnBoard } from './board';
 import { applyCubeMove } from './cube';
-export { invertMove } from './cube';
 import { checkBothWin, completedLines, type Line } from './lines';
 
 /*

@@ -75,13 +75,6 @@ export function layerCells(axis: Axis, layer: number): number[] {
   return out;
 }
 
-export function invertMove(move: CubeMove): CubeMove {
-  if (move.kind === 'rotate') {
-    return { kind: 'rotate', axis: move.axis, layer: move.layer, dir: move.dir === 'CW' ? 'CCW' : 'CW' };
-  }
-  return { kind: 'slide', axis: move.axis, dir: move.dir === 'forward' ? 'backward' : 'forward' };
-}
-
 export function movesEqual(a: CubeMove, b: CubeMove): boolean {
   return moveKey(a) === moveKey(b);
 }

@@ -109,7 +109,7 @@
     right: 608px; max-width: calc(100vw - 620px);
   }
 
-  /* Step 1 (Place / Move): Full-height vertical Board Map on top, slim log + last-move bar below */
+  /* Step 1 (Place / Move): Full-height vertical Board Map on top, slim log bar below */
   .game[data-pc-phase="step1"] .schematic-panel {
     border-bottom: 1px solid var(--line); padding: 12px 12px 10px;
   }

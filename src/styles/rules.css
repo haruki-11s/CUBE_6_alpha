@@ -144,7 +144,7 @@
   border: 1px solid var(--line); background: rgba(18, 23, 34, .78);
 }
 .cards3 li > b:first-child { display: block; font-size: .88rem; margin-bottom: 4px; }
-.c-win > b:first-child { color: var(--ok); } .c-lose > b:first-child { color: var(--danger); } .c-draw > b:first-child { color: var(--text); }
+.c-win > b:first-child { color: var(--ok); } .c-lose > b:first-child { color: var(--danger); }
 .c-check > b:first-child { color: var(--check); }
 .rules-detail {
   border-radius: 11px; border: 1px solid var(--line); background: rgba(18, 23, 34, .62); overflow: hidden;

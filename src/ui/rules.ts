@@ -482,7 +482,6 @@ function svgLines(): string {
 // ── Rules Window ─────────────────────────────────────────────────────────────
 
 export const RULE_TAB_IDS = ['quick', 'ops', 'win', 'modes', 'keys'] as const;
-export type RuleTabId = (typeof RULE_TAB_IDS)[number];
 
 const QUICK_STEPS_ORDER: readonly StepKind[] = ['place', 'rotate', 'check'];
 

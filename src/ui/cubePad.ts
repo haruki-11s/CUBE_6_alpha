@@ -15,8 +15,6 @@ import { t } from './i18n';
 type RotateMove = Extract<CubeMove, { kind: 'rotate' }>;
 type SlideMove = Extract<CubeMove, { kind: 'slide' }>;
 
-export type AxisVecs = Record<Axis, { dx: number; dy: number; len: number; towardCam: number }>;
-
 const TAB_AXES: readonly Axis[] = ['Y', 'X', 'Z'];
 
 /**

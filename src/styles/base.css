@@ -21,10 +21,10 @@
   --o: #4a8ef7; --o-l: #7cb3ff; --o-a: rgba(74, 142, 247, 0.14); --o-g: rgba(74, 142, 247, 0.42);
   --x: #eb546b; --x-l: #ff8095; --x-a: rgba(235, 84, 107, 0.14); --x-g: rgba(235, 84, 107, 0.42);
   --ax-x: #28b5a6; --ax-y: #e5955a; --ax-z: #9e86f7;
-  --ok: #34d399; --ok-a: rgba(52, 211, 153, 0.14);
-  --danger: #f87171; --warn: #94a3b8;
+  --ok: #34d399;
+  --danger: #f87171;
   /* Warm Brass Amber: exclusively reserved for 王手 (check) */
-  --check: #fbbf24; --check-solid: #d97706; --check-a: rgba(245, 158, 11, 0.16); --check-b: rgba(251, 191, 36, 0.48);
+  --check: #fbbf24; --check-a: rgba(245, 158, 11, 0.16); --check-b: rgba(251, 191, 36, 0.48);
 
   --turn: var(--o); --turn-l: var(--o-l); --turn-a: var(--o-a); --turn-g: var(--o-g);
 

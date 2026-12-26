@@ -131,7 +131,7 @@ let justUnlocked = false;
 let lastBusyToast = 0;
 /** 「盤面を確認する」: after 詰み the final board is open for previewing cube moves. */
 let reviewing = false;
-/** Removes the title screen's document listeners (its two menus and Esc). */
+/** Removes the title screen's document listeners (the language list and Esc). */
 let titleUiCleanup: (() => void) | null = null;
 
 // ── Online (the room decides; this screen shows what it says) ──
@@ -370,8 +370,8 @@ function renderTitle(): void {
 }
 
 /**
- * Everything on the title screen but the 3D demo: the language button (top left), the ≡ menu
- * (top right), the logo with the menu, and the footer. A language change rebuilds it
+ * Everything on the title screen but the 3D demo: the language button (top left), the settings
+ * button (top right), the logo with the menu, and the footer. A language change rebuilds it
  * without replaying the intro.
  */
 function mountTitleUI(settled: boolean): void {
@@ -407,11 +407,8 @@ function mountTitleUI(settled: boolean): void {
   renderTitleMenu(settled);
   if (ads) fillAds(host);
 
-  const settingsBtn = host.querySelector<HTMLButtonElement>('.title-corner [data-act="settings"]');
-  const onSettings = (): void => { showSettings(); };
-  settingsBtn?.addEventListener('click', onSettings);
+  host.querySelector('.title-corner [data-act="settings"]')?.addEventListener('click', () => showSettings());
   const cleanups = [
-    () => settingsBtn?.removeEventListener('click', onSettings),
     setupDropdown(host.querySelector('.title-lang') as HTMLElement, b => {
       const l = b.dataset['lang'];
       if (isLang(l) && l !== getLang()) changeLang(l);
@@ -514,7 +511,7 @@ function changeLang(l: Lang): void {
   root.querySelector<HTMLElement>('.lang-toggle')?.focus({ preventScroll: true });
 }
 
-/** A button that opens a small menu (≡: 設定・EXIT, or the languages). Returns its cleanup. */
+/** A button that opens a small menu (the languages). Returns its cleanup. */
 function setupDropdown(box: HTMLElement, onPick: (item: HTMLButtonElement) => void): () => void {
   const toggle = box.querySelector('.corner-toggle') as HTMLButtonElement;
   const menu = box.querySelector('.corner-menu') as HTMLElement;
@@ -559,7 +556,7 @@ function setupDropdown(box: HTMLElement, onPick: (item: HTMLButtonElement) => vo
   };
 }
 
-/** ランダム対戦 / 合言葉で遊ぶ: not built yet. */
+/** ランダム対戦 / 合言葉で遊ぶ while online play is not open: "coming soon". */
 function showOnline(name: string): void {
   openModal({
     title: name, subtitle: t().title.onlineTag,
@@ -3251,9 +3248,6 @@ function onControlEvent(e: ControlEvent): void {
       break;
     case 'toggleLog':
       sound.toggle(e.open);
-      break;
-    case 'deselectPiece':
-      deselectPiece();
       break;
     case 'showResult':
       showResult(true);
