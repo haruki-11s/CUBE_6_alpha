@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { chooseMove, hasMateInOne, type CpuLevel } from '../src/core/ai';
+import { chooseMove, hasMateInOne, type AiDecision, type CpuLevel } from '../src/core/ai';
 import { initialGameState, toIndex } from '../src/core/board';
 import {
   applyFullTurn, legalCubeMoves, legalMoves, legalPlacements, applyStep1Place, inCheck,
@@ -170,5 +170,41 @@ describe('CPU: chooseMove', () => {
       expect(Math.max(...depths)).toBeGreaterThanOrEqual(2);
     }
     for (let seed = 0; seed < 10; seed++) expect(chooseMove(mateInTwo, 4, { seed }).info.depth).toBe(1);
+  });
+
+  describe('the best turn so far, for when time runs out during the search', () => {
+    // (a clock that stands still: the search is never cut short, so it always takes the same course)
+    const search = (s: GameState, lv: CpuLevel, seed: number) => {
+      const told: AiDecision[] = [];
+      const opts = { seed, now: () => 0, noSlip: true, maxDepth: 2 };
+      return { told, decided: chooseMove(s, lv, { ...opts, onBest: b => told.push(b) }), alone: chooseMove(s, lv, opts) };
+    };
+    const ps = positions(31, 14);
+
+    it('is told without changing the decision, and is a safe turn from the first one on', () => {
+      let deeper = 0;
+      const check = (s: GameState, lv: CpuLevel, seed: number): void => {
+        const { told, decided, alone } = search(s, lv, seed);
+        expect(decided).toEqual(alone);
+        for (const b of told) {
+          expect(isLegal(s, b.step1, b.cube)).toBe(true);
+          const t = play(s, b);
+          expect(t.status).toBe('playing');
+          expect(hasMateInOne(t)).toBe(false);
+        }
+        if (!told.length) return; // it mates at once, or cannot avoid being mated
+        // in the end it is as good as the decision (which is drawn from those about as good)
+        expect(told[told.length - 1].info.score).toBeGreaterThanOrEqual(decided.info.score);
+        if (new Set(told.map(b => JSON.stringify([b.step1, b.cube]))).size > 1) deeper++;
+      };
+      ps.forEach((s, i) => check(s, 5, i));
+      check(mateInTwo, 5, 1);
+      check(mateInTwo, 6, 1);
+      expect(deeper).toBeGreaterThan(3); // reading deeper does change it
+    });
+
+    it('is not told by the levels that answer at once', () => {
+      for (const lv of [1, 2, 3, 4] as CpuLevel[]) expect(search(ps[5], lv, 1).told).toEqual([]);
+    });
   });
 });

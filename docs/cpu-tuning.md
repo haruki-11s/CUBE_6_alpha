@@ -4,6 +4,116 @@ CPUの強さを変えたときの記録です。各回の「変更前の設定�
 
 ---
 
+## 2026-12-27 残り時間に関係なく、いつも同じ強さにする
+
+### 何を変えたか
+
+| 対象 | 変更内容 |
+|---|---|
+| 考える時間（Lv5・Lv6） | CPUの残り時間が少ないと短くしていた処理（`cpuThinkBudget`）をなくした。残り時間に関係なく、いつもレベルごとの上限（Lv5は2.2秒、Lv6は6秒）まで考える |
+| 秒読みが0秒になったとき | CPUは時間切れで負けず、すぐ指す。考えている途中なら、その時点で一番よい手を指す。手が決まっていて見せている途中なら、残りの動きを省いて指す（キューブが動くところは見せる） |
+| 途中の一番よい手（新しい仕組み） | 考えている間、「今終わるならこの手」を `onBest` で知らせる。選ぶ手には影響しない |
+| レベルごとの設定（`LEVEL_PARAMS`）、Lv1〜4、ルール、プレイヤーの時間切れ | 変えていない |
+
+変更したファイル：
+
+- `src/core/ai.ts`（`onBest`）
+- `src/ui/ai.worker.ts`、`src/ui/cpu.ts`（途中の手を受け取る。`hurry()` で、その手をすぐ返す）
+- `src/ui/tween.ts`（`rush()` で、動きと待ち時間を省く）
+- `src/ui/play/opponent.ts`（`cpuThinkBudget` を削除、`hurryCpu()` を追加）
+- `src/ui/play/flow.ts`（`tcTick` で、CPUの時間切れ負けをやめて `hurryCpu()` を呼ぶ）
+- `tests/ai.test.ts`、`tests/cpu.test.ts`
+
+**変更の理由：** 残り時間が少ないと考える時間が短くなり、弱くなっていた（Lv6は残り72秒、Lv5は残り26.4秒を切ったところから）。また、遅い端末で動きの速さを「ゆっくり」にすると、CPUが時間切れで負けることがあった。「CPUの強さは、残り時間に関係なく、いつも同じ」という方針に合わせた。
+
+考える時間の上限は、残り時間によって次のように変わっていた。
+
+| CPUの残り時間 | 変更前のLv5 | 変更前のLv6 | 変更後 |
+|---|---|---|---|
+| 72秒以上 | 2.2秒 | 6秒 | Lv5は2.2秒、Lv6は6秒 |
+| 30秒 | 2.2秒 | 2.5秒 | 同上 |
+| 12秒 | 1秒 | 1秒 | 同上 |
+| 4.8秒以下 | 0.4秒 | 0.4秒 | 同上 |
+| 秒読み10秒・30秒 | 2.2秒 | 6秒 | 同上 |
+
+### 変更前の設定（戻すとき用）
+
+`src/ui/play/opponent.ts`：
+
+```ts
+/**
+ * On a clock the CPU must not lose on time: it keeps its search well inside the
+ * time left (its turn also spends ~2 s showing the move). Undefined = the level's own budget.
+ */
+function cpuThinkBudget(level: CpuLevel): number | undefined {
+  const c = gameClock();
+  if (!c) return undefined;
+  const own = LEVEL_PARAMS[level].timeMs;
+  if (own <= 0) return undefined;
+  const left = c.left[gs.current] - tcUsed(c);
+  const cap = left > 0 ? Math.max(400, left / 12) : c.byoyomiMs - 4000;
+  return Math.max(300, Math.min(own, cap));
+}
+```
+
+`runCpuTurn` の中で、CPUに考えさせるところ（`CpuClient.think` は4つ目の引数 `timeMs` を受け取り、`chooseMove` に渡していた）：
+
+```ts
+    client.think(gs, level, step1Done, cpuThinkBudget(level)),
+```
+
+`src/ui/play/flow.ts` の `tcTick`：
+
+```ts
+  if (tt.phase === 'out') {
+    // an animation in progress finishes first; online, the room decides (its word comes as "end")
+    if (!busy && match.mode !== 'online') timeOut(p);
+    return;
+  }
+```
+
+### 戻し方
+
+- **全部戻す：** この変更は1つのコミット「Let the CPU think as long at any time left, and play when it runs out」にまとめてある。`git log --grep="think as long"` で探し、`git revert` で取り消す。
+- **秒読みが0秒になったCPUを、時間切れ負けに戻すだけ：** `tcTick` を上の「変更前」に置き換える。
+- **考える時間を短くする処理を戻すだけ：** `cpuThinkBudget` を戻し、`CpuClient.think` に引数 `timeMs` を足して、`chooseMove` に渡す。
+- 戻したら、`npm test` と `npm run build` で確認する。
+
+### 計測結果
+
+**遅い端末での時間切れ**
+
+Lv6、秒読み10秒だけが残った局面で、CPUに1手指させた回数。動きの速さは「ゆっくり」。
+
+| 端末の速さ（計測したPCと比べて） | 変更前 | 変更後 |
+|---|---|---|
+| 6倍遅い | 10回中8回負け | 6回中0回 |
+| 4倍遅い | 5回中1回負け | 6回中0回 |
+
+**秒読みが0秒になる場面ごとの動き**
+
+Lv1とLv6で、CPUの残り時間を変えて、0秒になる場面をずらした。変更前は、試した3回とも時間切れで負けた。変更後は、7回ともすぐ指した。
+
+| 0秒になった場面 | 変更後の動き |
+|---|---|
+| 考えている途中 | その時点で一番よい手を指す |
+| 置くマスを指している途中、駒を置く動きの途中 | 駒を置き、すぐキューブ操作を確定する |
+| 選んだキューブ操作を予告している途中 | すぐ確定する |
+
+- 0秒になってから確定するまでは、約0.1秒以内だった。ただし「続きから」の直後は、画面と思考の準備が終わるのを待つ（計測したPCで0.7〜2.4秒）。
+- 次の手番は、秒読みがいっぱいに戻り、いつもの速さで指す。
+
+**手の選び方が変わっていないこと**
+
+同じ局面・同じ乱数・同じ時計で、変更前と変更後の `chooseMove` を1,790回比べ、すべて同じ手だった（Lv1〜4は各300回、Lv5は460回、Lv6は130回。考える時間が途中で切れた76回を含む）。
+
+### 計測方法
+
+- 遅い端末は、ヘッドレスのChromeでページの処理を遅くして再現した（`Emulation.setCPUThrottlingRate`）。思考は別のスレッドで動くので、遅くなっていない。
+- 手の比較では、呼ばれるたびに決まった時間だけ進む時計を使い、結果が毎回同じになるようにした。
+
+---
+
 ## 2026-11-21 Lv5・Lv6の弱体化（うっかりの導入）
 
 ### 何を変えたか

@@ -1,13 +1,12 @@
 // The other side's turn, shown at a readable pace, and the CPU that plays it.
 import type { CubeMove, Step1Action } from '../../core/types';
-import { LEVEL_PARAMS, type CpuLevel } from '../../core/ai';
 import { describeMove, describeStep1 } from '../../core/notation';
 import { sound } from '../sound';
-import { wait } from '../tween';
+import { isRushing, rush, wait } from '../tween';
 import { isModalOpen } from '../modal';
 import { getLang, t } from '../i18n';
 import { CpuClient } from '../cpu';
-import { gameClock, setTcHold, tcPause, tcStart, tcUsed } from './clock';
+import { setTcHold, tcPause, tcStart } from './clock';
 import { refresh } from './flow';
 import { speak } from './notices';
 import { pointAt, showLifted, ui, updatePreview } from './screen';
@@ -53,10 +52,11 @@ export async function showOppTurn(
     }
     if (!alive() || gs.status !== 'playing') return false; // e.g. the clock ran out meanwhile
   }
+  speak(say(describeMove(cube, getLang())));
+  if (isRushing()) return true;
   setSelectedMove(cube);
   sound.preview();
   updatePreview();
-  speak(say(describeMove(cube, getLang())));
   await wait(pace.cube);
   return alive();
 }
@@ -76,6 +76,7 @@ export function readyCpu(): void {
 export function cancelCpu(): void {
   cpuToken++;
   cpu?.cancel();
+  rush(false);
   setCpuActing(false);
 }
 
@@ -92,17 +93,14 @@ export function maybeStartCpu(): void {
 }
 
 /**
- * On a clock the CPU must not lose on time: it keeps its search well inside the
- * time left (its turn also spends ~2 s showing the move). Undefined = the level's own budget.
+ * The CPU's 秒読み has run out (called until it has played). However little time is left the CPU thinks as long as ever,
+ * so this can happen, but it does not lose on time: it plays at once. If it was still thinking that is the best move
+ * found so far; if it was showing its move, the rest of that is skipped.
  */
-function cpuThinkBudget(level: CpuLevel): number | undefined {
-  const c = gameClock();
-  if (!c) return undefined;
-  const own = LEVEL_PARAMS[level].timeMs;
-  if (own <= 0) return undefined;
-  const left = c.left[gs.current] - tcUsed(c);
-  const cap = left > 0 ? Math.max(400, left / 12) : c.byoyomiMs - 4000;
-  return Math.max(300, Math.min(own, cap));
+export function hurryCpu(): void {
+  if (!cpuActing) return;
+  cpu?.hurry();
+  rush(true);
 }
 
 async function untilNoModal(alive: () => boolean): Promise<void> {
@@ -129,16 +127,17 @@ async function runCpuTurn(): Promise<void> {
 
   const step1Done = phase === 'step2';
   const [decision] = await Promise.all([
-    client.think(gs, level, step1Done, cpuThinkBudget(level)),
+    client.think(gs, level, step1Done),
     wait((step1Done ? 450 : 800) + Math.random() * 400),
   ]);
   if (!alive()) return;
-  if (!decision) { setCpuActing(false); refresh(); return; }
+  if (!decision) { cancelCpu(); refresh(); return; }
   await hold();
   if (!alive()) return;
   if (!await showOppTurn(step1Done ? null : decision.step1, decision.cube, CPU_PACE, t().hud.liveCpu, alive)) return;
   await hold();
   if (!alive()) return;
+  rush(false); // (the clock stops now, and the cube is seen turning)
   setCpuActing(false);
   await doCubeMove(decision.cube);
 }

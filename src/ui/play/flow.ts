@@ -17,7 +17,7 @@ import {
 } from './clock';
 import { resetHelp } from './help';
 import { announceTurn, playStartIntro, speak, toast } from './notices';
-import { cancelCpu, maybeStartCpu } from './opponent';
+import { cancelCpu, hurryCpu, maybeStartCpu } from './opponent';
 import { closeResult, justUnlocked, resultModal, revealResult, setJustUnlocked, showResult } from './result';
 import {
   attachLink, earlyState, netFinal, onlineTick, queueNet, resetRoom, setEarlyState, waitForOpponentReview,
@@ -136,8 +136,9 @@ export function tcTick(): void {
   const p = gs.current;
   const tt = turnTime(c, c.left[p], tcUsed(c));
   if (tt.phase === 'out') {
-    // an animation in progress finishes first; online, the room decides (its word comes as "end")
-    if (!busy && match.mode !== 'online') timeOut(p);
+    // the CPU plays at once. For you, an animation in progress finishes first; online, the room decides (its word comes as "end")
+    if (match.mode === 'cpu' && p !== match.human) hurryCpu();
+    else if (!busy && match.mode !== 'online') timeOut(p);
     return;
   }
   if (tt.phase !== 'byoyomi' || p !== mySide()) return;
