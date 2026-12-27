@@ -1,6 +1,6 @@
 // The result window.
 import { sound } from '../sound';
-import { openModal, type ModalAction, type ModalHandle } from '../modal';
+import { closeModals, openModal, type ModalAction, type ModalHandle } from '../modal';
 import { icon } from '../icons';
 import { getLang, t } from '../i18n';
 import { adSlot, fillAds } from '../ads';
@@ -8,6 +8,7 @@ import { PLAYER_COLORS, other } from '../theme';
 import { HIDDEN_LEVEL, levelLabel } from '../cpuProfile';
 import { refresh, reviewBoard, startGame, startNextLevel } from './flow';
 import { onlineAgain, oppLeft, oppWantsRematch } from './room';
+import { clearSave } from './saved';
 import { ui } from './screen';
 import { gs, match, nameOf, reviewing, setReviewing, setSelectedMove } from './session';
 import { resultView, reviewLeftText } from './view';
@@ -28,6 +29,8 @@ export function showResult(reopen = false, stagedWin = false): void {
     refresh();
   }
   resultModal?.close(true);
+  if (!reopen) closeModals(); // (one opened since the last move)
+  if (match.mode !== 'online') clearSave();
   const TR = t().result, TC = t().common;
   const v = resultView();
   const unlock = match.mode === 'cpu' && justUnlocked

@@ -62,18 +62,27 @@ function saveProgress(p: Progress): void {
   try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* ignore */ }
 }
 
+/** Beating level 5 without taking a move back unlocks level 6. */
+const unlocks = (level: CpuLevel, result: GameResult, undos: number): boolean => level === 5 && result === 'w' && undos === 0;
+
 /** Adds (or with `undo`, removes) one result. Returns true when level 6 was just unlocked. */
 export function recordResult(level: CpuLevel, result: GameResult, opts: { undos: number; undo?: boolean }): boolean {
   const p = loadProgress();
   const r = p.records[level];
   r[result] = Math.max(0, r[result] + (opts.undo ? -1 : 1));
   let unlockedNow = false;
-  if (!opts.undo && !p.unlocked && level === 5 && result === 'w' && opts.undos === 0) {
+  if (!opts.undo && !p.unlocked && unlocks(level, result, opts.undos)) {
     p.unlocked = true;
     unlockedNow = true;
   }
   saveProgress(p);
   return unlockedNow;
+}
+
+/** Was it this result, counted already, that unlocked level 6? (Then it is the only win at that level.) */
+export function unlockedByWin(level: CpuLevel, result: GameResult, undos: number): boolean {
+  const p = loadProgress();
+  return p.unlocked && unlocks(level, result, undos) && p.records[level].w === 1;
 }
 
 /** Resets all CPU win/loss/draw records to 0 (preserving unlock state). */

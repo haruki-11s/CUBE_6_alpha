@@ -4,7 +4,7 @@ import { fromIndex } from '../core/board';
 import { AXIS_INDEX, movePermutation } from '../core/cube';
 import type { Line } from '../core/lines';
 import { ease, getAnimSpeed, tween } from './tween';
-import { glowTexture, ringTexture, symbolTexture } from './textures';
+import { glowTexture, releaseTextures, ringTexture, symbolTexture } from './textures';
 import { AXIS_COLORS, PLAYER_COLORS } from './theme';
 import { t } from './i18n';
 
@@ -1649,6 +1649,9 @@ export class Scene3D {
     disposeTree(this.scene);
     if (this.gizmo) disposeTree(this.gizmo.scene);
     for (const pool of this.pools.values()) for (const s of pool) s.material.dispose();
+    releaseTextures();
+    // three has a single geometry for all sprites: every renderer listens to it until it is let go of
+    this.scene.traverse(o => { if (o instanceof THREE.Sprite) o.geometry.dispose(); });
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.canvas.remove();

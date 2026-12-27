@@ -1,23 +1,22 @@
 // Your turn: clicks on the board, step ①, the cube move, and taking a step back.
 import type { ControlEvent } from '../controls';
-import {
-  legalCubeMoves, applyStep1Place, applyStep1Move, resolveAfterCubeMove, movesEqual, completedLines, isMate,
-} from '../../core/game';
+import { legalCubeMoves, movesEqual, completedLines, isMate } from '../../core/game';
 import type { CubeMove, Player, Axis } from '../../core/types';
 import { sound } from '../sound';
 import { wait } from '../tween';
 import { t } from '../i18n';
 import type { LayerPick } from '../scene3d';
 import { tcEndTurn, tcStart } from './clock';
-import { finishGame, playOn, refresh, reviewBoard, startGame, startNextLevel } from './flow';
+import { countResult, finishGame, playOn, refresh, reviewBoard, startGame, startNextLevel } from './flow';
 import { announceTurn, toast } from './notices';
 import { showResult } from './result';
 import { onlineAgain } from './room';
+import { persist } from './saved';
 import { clearCheck, flashCell, setBusy, showCubeMove, showMove, showPlace, ui, updatePreview } from './screen';
 import {
-  addToLog, busy, canPlaceNow, cpuActing, gs, history, liftPiece, locked, log, logStep1, match, oppActing,
-  padSelectedSlice, peekLast, phase, pushHistory, putGame, reviewing, selectedFrom, selectedMove, setHoverLayer,
-  setHoverMove, setPadMode, setPadOpenAxis, setPadSelectedSlice, setPeekLast, setSelectedMove, toNextTurn, toStep2,
+  busy, canPlaceNow, cpuActing, gs, history, liftPiece, locked, log, match, oppActing, padSelectedSlice, peekLast,
+  phase, playCubeMove, playStep1, pushHistory, putGame, reviewing, selectedFrom, selectedMove, setHoverLayer,
+  setHoverMove, setPadMode, setPadOpenAxis, setPadSelectedSlice, setPeekLast, setSelectedMove, stepShown,
 } from './session';
 import { renderTitle } from '../titleScreen';
 
@@ -89,11 +88,11 @@ export async function doPlace(i: number): Promise<void> {
   pushHistory();
   setBusy(true);
   sound.place(mark);
-  const next = applyStep1Place(gs, i);
-  logStep1({ kind: 'place', index: i });
+  playStep1({ kind: 'place', index: i });
+  persist();
   await showPlace(i, mark);
   if (ui !== u) return;
-  toStep2(next, i);
+  stepShown();
   noteOwnLine(mark);
   setBusy(false);
   refresh();
@@ -106,11 +105,11 @@ export async function doMove(from: number, to: number): Promise<void> {
   pushHistory();
   setBusy(true);
   sound.move(mark); // it lands with the place sound, timed to the animation's touchdown
-  const next = applyStep1Move(gs, from, to);
-  logStep1({ kind: 'move', from, to });
+  playStep1({ kind: 'move', from, to });
+  persist();
   await showMove(from, to, mark);
   if (ui !== u) return;
-  toStep2(next, to);
+  stepShown();
   noteOwnLine(mark);
   setBusy(false);
   refresh();
@@ -138,12 +137,13 @@ export async function doCubeMove(move: CubeMove, fromRoom = false): Promise<void
   setBusy(true);
   clearCheck(); // the pieces are about to move
   updatePreview();
-  const next = resolveAfterCubeMove(gs, move);
-  const lastEntry = log[log.length - 1];
-  if (lastEntry && lastEntry.cube === null) addToLog({ cube: move });
+  const next = playCubeMove(move);
+  if (next.status !== 'playing') countResult(next);
+  persist();
   // online: your turn goes to the room at once (your opponent's, being shown, came from it)
-  if (match.mode === 'online' && !fromRoom && mover === match.found.me && lastEntry) {
-    match.link.turn(plyBefore, { step1: lastEntry.step1, cube: move });
+  const turn = log[log.length - 1];
+  if (match.mode === 'online' && !fromRoom && mover === match.found.me && turn) {
+    match.link.turn(plyBefore, { step1: turn.step1, cube: move });
   }
 
   await wait(110);
@@ -152,9 +152,8 @@ export async function doCubeMove(move: CubeMove, fromRoom = false): Promise<void
   else sound.slide();
   await showCubeMove(move, next.board);
   if (ui !== u) return;
-  toNextTurn(next, move);
+  stepShown();
   if (gs.status !== 'playing') {
-    addToLog({ result: gs.status });
     await finishGame();
     return;
   }

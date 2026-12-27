@@ -36,7 +36,7 @@ export interface AiDecision {
 
 export interface AiOptions {
   seed?: number;
-  /** Override the level's thinking-time budget (ms). */
+  /** Override the level's thinking-time budget (ms; tests / benchmarks). */
   timeMs?: number;
   /** The side to move has already played step ①; choose the cube move only. */
   step1Done?: boolean;
@@ -45,6 +45,11 @@ export interface AiOptions {
   /** Always read at full strength: no うっかり (tests / benchmarks). */
   noSlip?: boolean;
   now?: () => number;
+  /**
+   * Told while a search goes on: the turn to play if it had to end now, first after the one-turn look and then
+   * whenever it changes. It has no influence on the search or on the decision.
+   */
+  onBest?: (best: AiDecision) => void;
 }
 
 interface LevelParams {
@@ -627,7 +632,7 @@ function choosePlain(roots: RootMove[], P: LevelParams, rng: () => number, check
 /** Search levels: iterative deepening, random pick among near-best moves. */
 function chooseSearch(
   roots: RootMove[], P: LevelParams, rng: () => number, gply: number, hOpp: number, maxDepth: number,
-  threatAt: number,
+  threatAt: number, tell: (best: RootMove, depth: number, value: number) => void,
 ): { move: RootMove; depth: number } {
   const mates = roots.filter(m => m.kind === Kind.Mate);
   if (mates.length > 0) return { move: pick(mates, rng), depth: 1 };
@@ -644,12 +649,18 @@ function chooseSearch(
     widthCap = d >= 3 ? P.replyCap : 0;
     const fresh: { m: RootMove; v: number }[] = [];
     let best = -INF;
+    let top = list[0];
+    if (d === 2) tell(top, 1, top.value);
     for (const m of list) {
       const alpha = best === -INF ? -INF : best - P.margin - 1;
       const v = -negamax(m.opp, m.mine, hOpp, m.hMine, gply + 1, 1, d - 1, -INF, -alpha);
       if (aborted) break;
       fresh.push({ m, v });
-      if (v > best) best = v;
+      if (v > best) { best = v; top = m; }
+      // if all those read this deep lose for certain, the next in line is the better guess
+      const next = best <= -(WIN - MAXPLY) ? list[fresh.length] : undefined;
+      if (next) tell(next, d - 1, next.value);
+      else tell(top, d, best);
     }
     if (aborted) {
       // keep a partial iteration only if it re-examined the previous best move
@@ -763,6 +774,18 @@ export function chooseMove(state: GameState, level: CpuLevel, opts: AiOptions = 
     m.quiet = -evaluate(m.opp, ol, no, m.mine, ml, nm);
   }
 
+  const decision = (m: RootMove, depth: number, value = m.value): AiDecision => ({
+    step1: m.step1,
+    cube: MOVES[m.c],
+    info: { depth, nodes, ms: Math.round(clock() - t0), score: live(m) ? value : m.kind === Kind.Mate ? WIN : m.kind === Kind.Loss ? -WIN : 0 },
+  });
+  let told: { m: RootMove; value: number } | null = null;
+  const tell = (m: RootMove, depth: number, value: number): void => {
+    if (told?.m === m && told.value === value) return;
+    told = { m, value };
+    opts.onBest?.(decision(m, depth, value));
+  };
+
   let chosen: RootMove;
   let depth = 0;
   if (P.depth === 0) {
@@ -771,15 +794,11 @@ export function chooseMove(state: GameState, level: CpuLevel, opts: AiOptions = 
   } else {
     // the first two plies hold too few pieces for any mate: reading deeper only costs time
     const depthCap = state.ply <= 1 ? 2 : P.depth;
-    const r = chooseSearch(roots, P, rng, state.ply, hOpp, Math.min(depthCap, opts.maxDepth ?? P.depth), threatAt);
+    const r = chooseSearch(roots, P, rng, state.ply, hOpp, Math.min(depthCap, opts.maxDepth ?? P.depth), threatAt, tell);
     chosen = r.move;
     depth = r.depth;
   }
-  return {
-    step1: chosen.step1,
-    cube: MOVES[chosen.c],
-    info: { depth, nodes, ms: Math.round(clock() - t0), score: live(chosen) ? chosen.value : chosen.kind === Kind.Mate ? WIN : chosen.kind === Kind.Loss ? -WIN : 0 },
-  };
+  return decision(chosen, depth);
 }
 
 /** Exact test used by tests and hints: can the side to move deliver mate this turn? */

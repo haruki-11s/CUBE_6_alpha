@@ -147,6 +147,8 @@
   height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   border-radius: 9px; padding: 3px 6px;
 }
+/* The picture is drawn anew while the view turns: a click belongs to the button, not to a shape that may be gone by then. */
+.fwin-act-btn > * { pointer-events: none; }
 .op-btn.is-awaiting {
   opacity: .42; border-style: dashed; border-color: var(--line-2);
   background: var(--panel-2); color: var(--text-3); box-shadow: none;

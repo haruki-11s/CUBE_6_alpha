@@ -113,7 +113,7 @@ export function showNetError(e: unknown, retry?: () => void): void {
   const err = e instanceof NetError ? e : new NetError('offline');
   if (err.code === 'outdated') {
     openModal({
-      title: O.outdatedTitle, content: `<p>${O.outdated}</p>`,
+      title: O.outdatedTitle, content: `<p>${O.outdated}</p>`, stays: true,
       actions: [
         { label: t().common.close, kind: 'ghost' },
         { label: O.reload, kind: 'primary', onClick: () => { location.reload(); } },

@@ -3,6 +3,14 @@ import * as THREE from 'three';
 // Canvas-generated textures, created once and shared by every scene.
 const cache = new Map<string, THREE.Texture>();
 
+/**
+ * A 3D view closes: its renderer stops listening to the shared pictures, which would keep all of it in memory.
+ * The pictures themselves stay, and are sent to the next view's renderer when it first draws them.
+ */
+export function releaseTextures(): void {
+  for (const tex of cache.values()) tex.dispose();
+}
+
 function make(key: string, size: number, draw: (g: CanvasRenderingContext2D, s: number) => void): THREE.Texture {
   const hit = cache.get(key);
   if (hit) return hit;

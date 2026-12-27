@@ -31,7 +31,7 @@ const en: Messages = {
     soonTag: 'COMING SOON',
     resume: 'Continue',
     resumeCpu: (lv, ply) => `vs ${lv} · move ${ply}`,
-    resumeTwo: (symbol, ply) => `Two players · ${symbol} to move · move ${ply}`,
+    resumeTwo: (symbol, ply) => `Two players · ${symbol ? `${symbol} to move · ` : ''}move ${ply}`,
     rules: 'How to play',
     back: 'Back',
     foot: version => `alpha ver.${version} · 3×3×3 / 49 lines`,

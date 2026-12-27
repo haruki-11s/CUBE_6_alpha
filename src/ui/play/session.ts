@@ -7,6 +7,7 @@
 import type { LayerPick } from '../scene3d';
 import {
   initialGameState, legalPlacements, winnerOf, movePermutation, completedLines, checkLines, isMate,
+  applyStep1Place, applyStep1Move, resolveAfterCubeMove,
 } from '../../core/game';
 import type { LogEntry, MatchInfo, SavedPhase, Snapshot } from '../../core/save';
 import type { Line } from '../../core/lines';
@@ -42,6 +43,11 @@ export let selectedFrom: number | null = null;
 export let lastMoved: number | null = null;
 export let log: LogEntry[] = [];
 export let history: Snapshot[] = [];
+/**
+ * A step counts as soon as it is played, but the game above takes it over only once it has been shown on the board.
+ * Until then this is the game with the step made. It is what gets saved, so closing the page meanwhile undoes nothing.
+ */
+export let played: Snapshot | null = null;
 export let busy = false;
 /** The CPU's turn is in progress (thinking or showing its move): the human can only watch / take back. */
 export let cpuActing = false;
@@ -71,6 +77,7 @@ export function putGame(g: {
   lastMoved = g.lastMoved ?? null;
   log = g.log ?? [];
   history = g.history ?? [];
+  played = null;
   selectedMove = null;
   hoverMove = null;
   padSelectedSlice = null;
@@ -92,27 +99,39 @@ export function liftPiece(from: number | null): void {
   phase = from === null ? 'step1' : 'step1-move-from';
 }
 
-/** Step ① is on the board (the piece is on cell `at` now): the cube move is next. */
-export function toStep2(next: GameState, at: number): void {
-  gs = next;
-  lastMoved = at;
-  selectedFrom = null;
-  phase = 'step2';
-  selectedMove = null;
-  padSelectedSlice = null;
+/** Step ① is played: it opens the turn's entry in the record of moves, and the cube move is next. */
+export function playStep1(step1: Step1Action): void {
+  const place = step1.kind === 'place';
+  played = {
+    gameState: place ? applyStep1Place(gs, step1.index) : applyStep1Move(gs, step1.from, step1.to),
+    phase: 'step2', selectedFrom: null, lastMoved: place ? step1.index : step1.to,
+    log: [...log, { ply: gs.ply + 1, player: gs.current, step1, cube: null }],
+  };
 }
 
-/** The cube move is done: the next player's step ①, or the end of the game. */
-export function toNextTurn(next: GameState, move: CubeMove): void {
-  gs = next;
-  lastMoved = lastMoved !== null ? movePermutation(move)[lastMoved] : null;
-  phase = 'step1';
-  selectedFrom = null;
+/** The cube move is played: the next player's step ① follows, or the game is over. Returns the position it leads to. */
+export function playCubeMove(move: CubeMove): GameState {
+  const next = resolveAfterCubeMove(gs, move);
+  const turn = log[log.length - 1];
+  played = {
+    gameState: next, phase: 'step1', selectedFrom: null,
+    lastMoved: lastMoved !== null ? movePermutation(move)[lastMoved] : null,
+    log: turn
+      ? [...log.slice(0, -1), { ...turn, cube: turn.cube ?? move, ...(next.status !== 'playing' ? { result: next.status } : {}) }]
+      : log,
+  };
+  return next;
+}
+
+/** The step has been shown on the board: the game goes on from there. */
+export function stepShown(): void {
+  if (played) putGame({ ...played, history });
 }
 
 /** The game is over as it stands, without another move. */
 export function stopGame(status: GameState['status'], winReason: GameState['winReason']): void {
   gs = { ...gs, status, winReason };
+  played = null;
   if (phase === 'step1-move-from') phase = 'step1';
   selectedFrom = null;
   selectedMove = null;
@@ -142,25 +161,18 @@ export function endReview(): void {
   selectedMove = null;
 }
 
-/** The record of moves: step ① opens the turn's entry; its cube move and the result are added to it. */
-export function logStep1(step1: Step1Action): void {
-  log = [...log, { ply: gs.ply + 1, player: gs.current, step1, cube: null }];
-}
-
-export function addToLog(more: Partial<LogEntry>): void {
-  const last = log[log.length - 1];
-  if (last) log = [...log.slice(0, -1), { ...last, ...more }];
-}
-
-export const HISTORY_MAX = 80;
+/**
+ * Positions kept to go back to, in memory and in the save. 取消 needs only the last one (just before this turn's
+ * step ①); each carries the whole record of moves, so many of them made the save of a long game slow to write.
+ */
+export const HISTORY_MAX = 4;
 
 export function snapshot(): Snapshot {
   return structuredClone({ gameState: gs, phase, selectedFrom, lastMoved, log });
 }
 
 export function pushHistory(): void {
-  history.push(snapshot());
-  if (history.length > HISTORY_MAX) history.shift();
+  history = [...history, snapshot()].slice(-HISTORY_MAX);
 }
 
 // ── What follows from the state ─────────────────────────────────────────────

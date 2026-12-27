@@ -783,12 +783,30 @@ export function renderCubePad(host: HTMLElement, ctx: CubePadCtx): CubePadHandle
     syncBadge();
     renderCube(curBasis);
   });
-  svgBox.addEventListener('click', e => {
-    if (ctx.busy) return;
-    const g = (e.target as Element | null)?.closest<SVGElement>('[data-end-slide]');
-    if (!g) return;
-    const [a, d] = (g.dataset['endSlide'] ?? 'Y:forward').split(':');
+  const endAt = (target: EventTarget | null): string =>
+    (target as Element | null)?.closest?.<SVGElement>('[data-end-slide]')?.dataset['endSlide'] ?? '';
+  const chooseEnd = (key: string): void => {
+    if (!key || ctx.busy) return;
+    const [a, d] = key.split(':');
     ctx.onSelectMove({ kind: 'slide', axis: a as Axis, dir: d as 'forward' | 'backward' });
+  };
+  svgBox.addEventListener('click', e => chooseEnd(endAt(e.target)));
+  // While the view turns, the picture is drawn anew in every frame: the shape that was pressed is gone before the button
+  // is let go, and the browser then makes no click. Such a press counts for the layer it began on, unless it was moved away.
+  // (A finger needs no help: its press and click come together, once it is lifted.)
+  svgBox.addEventListener('pointerdown', e => {
+    const shape = e.target as Element, key = endAt(shape);
+    if (!key || e.button !== 0 || e.pointerType === 'touch') return;
+    const onUp = (ev: PointerEvent): void => {
+      if (ev.pointerId !== e.pointerId) return;
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      if (ev.type !== 'pointerup' || shape.isConnected || !svgBox.isConnected) return;
+      const stayed = Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) <= 8;
+      if (stayed || endAt(ev.target) === key) chooseEnd(key);
+    };
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   });
 
   // Bottom 2 leapfrog buttons — camera-linked direction arrows + orientation-aware leapfrog icon!
