@@ -1,5 +1,11 @@
-/* ═══════════════════════════════ PC Single-Right-Dock + Expandable Mini Map ══ */
-@media (min-width: 761px) {
+/* ═══════════════════════════════ PC Single-Right-Dock + Expandable Mini Map ══
+   From 761 px on, but not on phones held sideways: the exact opposite of the first line of phone-play.css
+   (tests/layout.test.ts makes sure of it). */
+@media (min-width: 1101px),
+  (min-width: 761px) and (min-height: 501px),
+  (min-width: 761px) and (pointer: fine),
+  (min-width: 761px) and (pointer: none),
+  (min-width: 761px) and (min-device-width: 600px) and (min-device-height: 600px) {
   /* Unified Right Single Dock + Full-Height 3D Stage + Floating Top HUD */
   .game {
     --bar-top: 0px; /* where the floating top bar starts: under the ad strip, if there is one */
@@ -32,7 +38,7 @@
   .game .hud-status { min-width: 162px; }
   .game .toast-host { top: calc(var(--top-h, 72px) - 4px); }
   .game .back-result { top: calc(var(--top-h, 72px) + 8px); }
-  @media (max-height: 500px) { .game .back-result { left: auto; right: 12px; } } /* phones held sideways: beside the pieces */
+  @media (max-height: 500px) { .game .back-result { left: auto; right: 12px; } } /* low windows: beside the pieces */
   .game.reviewing .toast-host { top: calc(var(--top-h, 72px) + 54px); }
 
   /* Names, remaining pieces and clocks show at every width. In a narrower window, first the texts that repeat

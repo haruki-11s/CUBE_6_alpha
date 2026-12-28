@@ -2,8 +2,8 @@
  * The stylesheet, by screen. Order matters: a later file wins over an earlier one, and the files
  * from narrow.css on adapt everything above them to the window.
  *
- * phone.css holds the layout of upright phones (up to 760 px wide). narrow.css (up to 1100 px) and
- * touch.css apply to phones too.
+ * phone.css holds the layout of upright phones (up to 760 px wide), phone-play.css their play screen, also held
+ * sideways, and phone-landscape.css what is different then. narrow.css (up to 1100 px) and touch.css apply to phones too.
  */
 @import './styles/base.css';
 @import './styles/title.css';
@@ -25,4 +25,5 @@
 @import './styles/touch.css';
 @import './styles/phone.css';
 @import './styles/phone-play.css';
+@import './styles/phone-landscape.css';
 @import './styles/motion.css';

@@ -12,8 +12,15 @@ import { draw, ui } from './screen';
 import { busy, gs, reviewing } from './session';
 import { dockView, pcStep2, type DockView } from './view';
 
-/** The same border as in the stylesheets: phone.css and phone-play.css up to 760 px, pc.css from 761 px. */
-const PHONE = '(max-width: 760px)';
+/**
+ * Which windows get the phone layout: narrow ones, and phones held sideways (phone-landscape.css says how they are told
+ * from tablets). The same border as in the stylesheets; tests/layout.test.ts makes sure that they agree.
+ */
+export const PHONE = [
+  '(max-width: 760px)',
+  '(min-width: 501px) and (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) and (max-device-height: 599px)',
+  '(min-width: 501px) and (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) and (max-device-width: 599px)',
+].join(', ');
 export const isPhone = (): boolean => window.matchMedia(PHONE).matches;
 /** Watches that border (kept here, for a list that nobody holds may stop watching). */
 let phoneBorder: MediaQueryList | null = null;
@@ -31,7 +38,7 @@ export function wireLayout(el: HTMLElement): void {
   lastPhaseKey = '';
   lastNote = '';
   confirmShownPly = -1;
-  // a phone that is turned gets the other layout, and with it the other cube pad
+  // a window that crosses it gets the other layout, and with it the other cube pad
   if (!phoneBorder) {
     phoneBorder = window.matchMedia(PHONE);
     phoneBorder.addEventListener('change', () => { if (ui && !busy) draw(); });
