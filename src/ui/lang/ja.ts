@@ -327,7 +327,7 @@ const ja = {
     helpHideForever: '今後表示しない',
     helpHideForeverSub: '次回以降も非表示（設定から再表示可）',
     // the panel is on the right on PCs and below the board on phones (styles/help.css and phone.css show one of the two)
-    helpStep2Lead: '<span class="if-panel-right">右パネルで</span><span class="if-panel-below">下のパネルで</span><b>回転</b>（1段を90°回す）か<b>繰越</b>（層を1つずらす）を1つ選び、<b>「確定」</b>を押します。<br><small><span class="if-panel-right">左右の</span>軸タブで向きを切替。確定前なら「取消」で1つ戻せます。</small>',
+    helpStep2Lead: '<span class="if-panel-right">右パネルで</span><span class="if-panel-below">下のパネルで</span><b>回転</b>（1段を90°回す）か<b>繰越</b>（層を1つずらす）を1つ選び、<b>「確定」</b>を押します。<br><small><span class="if-tabs-side">左右の</span>軸タブで向きを切替。確定前なら「取消」で1つ戻せます。</small>',
     cubeTitle: 'キューブ操作',
     gridAria: 'キューブ操作の選択',
     axis: (a: string): string => `${a}軸`,
@@ -418,7 +418,7 @@ const ja = {
     slideAria: '3×3の層を3枚に分けたうち、端の1枚を持ち上げて反対側へ回す例',
     slideDia: '端の1枚を持ち上げて反対側へ',
     slideDiaWrap: '残りの2枚が1つ前へずれる',
-    slideText: 'キューブを3枚の3×3の層と見たとき、端の1枚を持ち上げて反対側へ回し、残りの2枚を1つずらします。操作パネル<span class="if-panel-right">右側</span><span class="if-panel-below">左側</span>のタブで向きを選んで操作します。',
+    slideText: 'キューブを3枚の3×3の層と見たとき、端の1枚を持ち上げて反対側へ回し、残りの2枚を1つずらします。操作パネル<span class="if-tabs-side">右側</span><span class="if-tabs-top">左側</span>のタブで向きを選んで操作します。',
     opsPreview: '操作を選ぶと、3D盤面に<b>動く層と移動先</b>、見取り図に<b>動かしたあとの盤面</b>が予告表示されます。（軸の色：<b class="ax-x">X＝緑</b>・<b class="ax-y">Y＝オレンジ</b>・<b class="ax-z">Z＝紫</b>）',
     opsCancel: '「確定」を押す前なら、<b>「取消」</b>（または <kbd>Esc</kbd>）で1つ前の状態に戻せます。',
     winLead: '3×3×3 の盤面には、縦・横・面の斜め・<b>立方体の対角線</b>を合わせて <b>49通り</b> の揃い方があります。勝敗は<b>キューブを動かし終えた時点</b>で判定します。',

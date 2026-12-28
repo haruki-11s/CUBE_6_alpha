@@ -1214,7 +1214,11 @@ export class Scene3D {
     const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+    // the cube is in the middle of what the padding of its place leaves free (phones held sideways); the picture fills all of it
+    const pad = getComputedStyle(this.host), px = (v: string): number => parseFloat(v) || 0;
+    const left = (px(pad.paddingRight) - px(pad.paddingLeft)) / 2, up = (px(pad.paddingBottom) - px(pad.paddingTop)) / 2;
+    if (left || up) this.camera.setViewOffset(w, h, left, up, w, h);
+    else this.camera.clearViewOffset(); // (both of them update the projection)
     const vfov = THREE.MathUtils.degToRad(this.camera.fov);
     const hfov = 2 * Math.atan(Math.tan(vfov / 2) * this.camera.aspect);
     // fit the cube plus its guides (arc arrows reach ~2.9 units from the centre)

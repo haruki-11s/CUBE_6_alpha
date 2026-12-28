@@ -1,8 +1,11 @@
 /* ═══════════════════════════════ Phones: the play screen ═════════════════════
-   Up to 760 px wide. Nothing on it moves: the players at the top, the board in the middle, and below it a dock that
+   Up to 760 px wide, and phones held sideways: phone-landscape.css puts the same parts beside each other there, and says
+   which windows those are. Nothing on it moves: the players at the top, the board in the middle, and below it a dock that
    always has the same height. What the dock holds changes with the turn (data-dock, see dockView in ui/play/view.ts).
    The board map is in the dock, or small at the edge of the board (data-map). */
-@media (max-width: 760px) {
+@media (max-width: 760px),
+  (min-width: 501px) and (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) and (max-device-height: 599px),
+  (min-width: 501px) and (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) and (max-device-width: 599px) {
   html:has(.game), html:has(.game) body { overscroll-behavior: none; }
   .game {
     --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
@@ -265,7 +268,7 @@
   .lbl3d { padding: 2px 6px; font-size: .68rem; }
 }
 
-/* Small phones held sideways: the page scrolls a little, and the small map lies along the edge of the low board */
+/* Low and narrow windows on PCs and tablets: the page scrolls a little, and the small map lies along the edge of the low board */
 @media (max-width: 760px) and (max-height: 520px) {
   .game[data-map="small"][data-pc-map-exp="false"] .schematic-panel { width: 156px; }
   .game[data-map="small"][data-pc-map-exp="false"] .sch-layers { flex-direction: row; }

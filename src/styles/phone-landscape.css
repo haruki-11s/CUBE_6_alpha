@@ -1,0 +1,325 @@
+/* ═══════════════════════════════ Phones held sideways ════════════════════════
+   The play screen has three columns: the players and the buttons, the board, and the dock with the same parts as upright
+   (phone-play.css, which applies here, too). Nothing that is pressed lies under the notch, a rounded corner or the bar at the
+   lower edge.
+
+   Who that is: a wide and low window on a device for fingers whose screen is less than 600 px on its shorter side (iOS gives
+   the size of the screen as it is upright, Android as it is held: two lines). So tablets and PCs keep pc.css, however low
+   their window is. The same two lines are in phone-play.css and in ui/play/layout.ts, and pc.css has the opposite. */
+@media (min-width: 501px) and (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) and (max-device-height: 599px),
+  (min-width: 501px) and (max-width: 1100px) and (max-height: 500px) and (pointer: coarse) and (max-device-width: 599px) {
+  @supports (-webkit-touch-callout: none) { html { -webkit-text-size-adjust: 100%; } } /* iPhones make texts larger when they are held sideways */
+
+  .game {
+    --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px);
+    --wide: calc(100vw - var(--safe-l) - var(--safe-r));
+    --side-w: clamp(118px, var(--wide) * .19, 168px);
+    --dock-w: max(min(var(--wide) * .426, 284px), min(var(--wide) * .37, 330px)); /* from 284px on, the cells of the map are 44px apart */
+    --dock-pad: 6px; --dock-gap: 6px; --dock-btn: 46px;
+    --stage-w: calc(var(--wide) - var(--side-w) - var(--dock-w));
+    --half: calc((var(--dock-w) - var(--dock-pad) * 2 - 8px) / 2); /* the map is 2 × 2, and what belongs to it is in the fourth place */
+    min-height: 256px;
+    grid-template: "top stage dock" minmax(0, 1fr) / calc(var(--side-w) + var(--safe-l)) minmax(0, 1fr) calc(var(--dock-w) + var(--safe-r));
+  }
+  @media (min-height: 256px) { body:has(.game) { overflow: hidden; } }
+
+  /* ── Left: the state, the two players, the buttons ── */
+  .topbar {
+    grid-template: auto minmax(46px, 62px) minmax(46px, 62px) minmax(auto, 1fr) / minmax(0, 1fr); gap: 6px; /* on a low screen the players' cards give way */
+    padding: 7px 6px calc(6px + var(--safe-b)) calc(6px + var(--safe-l)); border: 0; border-right: 1px solid var(--line);
+  }
+  .topbar::after {
+    inset: 0 -1px 0 auto; width: 2px; height: auto;
+    background: linear-gradient(180deg, transparent, var(--turn) 14%, var(--turn) 86%, transparent);
+  }
+  .hud-status { grid-area: 1 / 1; place-self: start stretch; gap: 2px; min-height: 50px; padding-left: 3px; text-align: left; } /* the same height in every state: the cards below stay where they are */
+  .hud-main { font-size: clamp(.78rem, var(--side-w) * .114, .92rem); line-height: 1.25; white-space: normal; }
+  .hud-main .think-dots { display: none; } /* the dock has them */
+  .hud-sub { flex-wrap: wrap; }
+  .hud-status.review .hud-sub { height: auto; white-space: normal; }
+  .hud-side.o { grid-area: 2 / 1; }
+  .hud-side.x { grid-area: 3 / 1; }
+  .hud-side, .hud-side.x {
+    display: grid; grid-template: "chip info" auto "chip clock" auto / auto minmax(0, 1fr); align-content: center; gap: 1px 7px;
+    padding: 2px 6px; text-align: left;
+  }
+  .hud-chip { grid-area: chip; width: 27px; height: 27px; font-size: .9rem; }
+  .hud-info, .hud-side.x .hud-info { grid-area: info; align-items: flex-start; gap: 0; }
+  .hud-name { line-height: 1.35; }
+  .dots { gap: 1.5px; }
+  .hud-side.x .hud-name, .hud-side.x .hud-hand { flex-direction: row; }
+  .hud-side.x .hud-name small { margin: 0 0 0 .45em; }
+  .hud-clock, .hud-side.x .hud-clock { grid-area: clock; justify-content: flex-start; min-width: 0; padding: 0; border: 0; font-size: 1.02rem; line-height: 1.1; }
+  .hud-clock.sec, .hud-side.x .hud-clock.sec { font-size: .84rem; }
+  .hud-clock.sec b:lang(ja) { display: inline; white-space: nowrap; font-size: inherit; line-height: inherit; }
+  /* 「PLAYER 1 TURN」 and, online, 「OPPONENT TURN」 are on two lines */
+  .game:not([data-bar="clock"]) .hud-status { min-height: 61px; }
+  .game:not([data-bar="clock"]) .hud-status:not(.check, .review, .over) .hud-main { font-size: .88rem; line-height: 1.12; }
+  .game[data-bar="online"] .hud-status:not(.check, .review, .over) .hud-main { width: min-content; }
+  /* the other side is in check: 「王手」 follows the last word on the second line, and the number of moves gives way to it */
+  .hud-status:has(.hud-badge) .hud-main { display: block; width: min-content; font-size: .86rem; line-height: 1.12; word-break: keep-all; }
+  .hud-status:has(.hud-badge) .hud-ply { display: none; }
+  .hud-badge { margin-left: .35rem; padding-inline: .36rem; line-height: 1.5; letter-spacing: 0; white-space: nowrap; }
+  /* online the names are long: they have the width of the card */
+  .game[data-bar="online"] .hud-side, .game[data-bar="online"] .hud-side.x {
+    grid-template: "name name" auto "chip hand" auto "chip clock" auto / auto minmax(0, 1fr); gap: 0 7px;
+  }
+  .game[data-bar="online"] .hud-side.x .hud-name { flex-direction: row; }
+  .game[data-bar="online"] .hud-chip { width: 25px; height: 25px; }
+  .game[data-bar="online"] .hud-clock { align-self: start; font-size: .92rem; line-height: 1.2; }
+  .top-actions { grid-area: 4 / 1; place-self: end stretch; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+  .icon-btn { width: 100%; }
+  .top-actions:not(:has([data-act="full"])) .icon-btn:last-child { grid-column: 1 / -1; } /* three buttons (iPhone) */
+
+  /* ── The middle: the board. The cube is in the middle of what the padding leaves free (scene3d.ts): above the bar at the lower
+     edge, and a little to the left of the small map ── */
+  .stage { padding: 0 16px var(--safe-b) 0; }
+  .stage-step1-bar { bottom: calc(8px + var(--safe-b)); }
+  .stage-tools { flex-wrap: wrap; justify-content: flex-start; max-width: calc(100% - var(--compass, 58px) - 12px); }
+  .back-result { margin-right: 8px; }
+  .start-splash { left: calc(var(--side-w) + var(--safe-l)); right: calc(var(--dock-w) + var(--safe-r)); } /* over the board only */
+  .start-inner { padding: 0; }
+  .start-go { font-size: min(2.15rem, var(--stage-w) / 10.6); }
+  .start-line { max-width: calc(var(--stage-w) * .8); }
+  .banner-inner { display: grid; grid-template: "chip main" auto "chip sub" auto / auto auto; gap: 0 .65rem; padding: .45rem 1.3rem .45rem .5rem; }
+  .b-chip { grid-area: chip; width: 38px; height: 38px; font-size: 1.25rem; }
+  .b-main { grid-area: main; font-size: 1rem; line-height: 1.35; }
+  .b-sub { grid-area: sub; padding: 0; border: 0; font-size: .74rem; line-height: 1.35; }
+  .step1-help-card {
+    left: calc(var(--side-w) + var(--safe-l) + 66px); right: calc(var(--dock-w) + var(--safe-r) + 7px); top: 7px;
+  }
+  @media (max-width: 700px) { .step1-help-card { left: calc(var(--side-w) + var(--safe-l) + 7px); } } /* a narrow board: over the compass, too, for the text needs the room */
+  .step1-help-card .s1h-head { flex-wrap: wrap; height: 28px; min-height: 0; overflow: hidden; } /* without room for it, 「ヘルプ」 wraps out of sight */
+  .s1h-title, .s1h-badge { white-space: nowrap; }
+  .step1-help-card .lead { text-wrap: pretty; word-break: auto-phrase; }
+  .lbl3d { padding: 2px 6px; font-size: .68rem; }
+  .toast { text-wrap: balance; word-break: auto-phrase; }
+
+  /* ── Right: the dock ── */
+  .dock-bg { background: linear-gradient(90deg, #1a2130, #151b27); border: 0; border-left: 1px solid var(--line-2); box-shadow: -8px 0 22px rgba(0, 0, 0, .28); }
+  .schematic-panel, .controls-panel { padding: var(--dock-pad) calc(var(--dock-pad) + var(--safe-r)) calc(var(--dock-pad) + var(--safe-b)) var(--dock-pad); }
+
+  /* … with the board map, 2 × 2 */
+  .game[data-map="dock"] .sch { grid-template: minmax(0, 1fr) minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); gap: 4px 8px; }
+  .game[data-map="dock"] .sch-head { display: none; }
+  .game[data-map="dock"] .sch-layers { display: contents; }
+  .game[data-map="dock"] .sch-layer { min-height: 0; }
+  .game[data-map="dock"] .sch-layer-label { height: 15px; line-height: 15px; }
+  .game[data-map="dock"] .sch-legend { grid-area: 2 / 2; align-self: start; height: 15px; visibility: visible; }
+  .game[data-map="dock"] .sch-cell { max-width: 46px; }
+
+  /* the fourth place: 直前 and 棋譜, or the line about the other side */
+  .game[data-dock="map"] .controls-panel {
+    place-self: end; width: var(--half); margin: 0 calc(var(--dock-pad) + var(--safe-r)) calc(var(--dock-pad) + var(--safe-b)) 0;
+  }
+  .game[data-dock="map"] .log-head { flex-direction: column; align-items: stretch; }
+  .game[data-dock="map"] :is(.log-toggle, .last-pill) { justify-content: center; }
+  .log ol { /* the list opens over the board, beside the dock */
+    right: calc(var(--dock-w) - var(--dock-pad) + 6px); bottom: 0; padding: 7px 5px;
+    width: min(340px, calc(var(--wide) - var(--side-w) - var(--dock-w) - 12px)); max-height: calc(100vh - 14px - var(--safe-b)); max-height: calc(100dvh - 14px - var(--safe-b));
+  }
+  .game:is([data-dock="opp1"], [data-dock="opp2"]) .dock-note {
+    place-self: end; width: var(--half); height: calc((100% - var(--dock-pad) * 2 - var(--safe-b) - 4px) / 2 - 19px);
+    margin: 0 calc(var(--dock-pad) + var(--safe-r)) calc(var(--dock-pad) + var(--safe-b)) 0; padding: 8px 11px;
+    flex-direction: column; align-items: flex-start; justify-content: center; gap: 6px;
+  }
+  .game[data-map="dock"] .sch-tag:lang(en) { width: 1em; } /* only its arrow */
+  .dock-note small, .dock-note .sch-badge { margin-left: 0; }
+  .dock-note b { word-break: auto-phrase; }
+  .dock-note b:lang(ja) { font-size: clamp(.7rem, var(--half) * .091, .84rem); }
+
+  /* … with the cube pad: as upright, but 「取消」 and 「確定」 go all the way across */
+  .game:is([data-dock="ops"], [data-dock="review"]) .controls-panel {
+    grid-template: "tabs seg" 44px "pad act" clamp(46px, 17vh, 58px) "pad sel" minmax(2.6em, auto) "pad out" minmax(0, 1fr) "cfm cfm" var(--dock-btn) / minmax(0, 1.24fr) minmax(0, 1fr);
+  }
+  .controls-panel .fwin .fwin-tab { min-width: 0; gap: 3px; padding-inline: 2px; }
+  .fwin-tab .cp-ax-thumb-svg { width: 25px; }
+  .fwin-tab.on .cp-ax-thumb-svg { width: 29px; }
+  .fwin-act-bar { gap: 5px; }
+  .fwin-act-btn, .fwin.pos-right .fwin-act-btn { flex-direction: column; gap: 0; padding: 0 2px; } /* the picture, and what it does under it */
+  .fwin-act-btn .cp-turn-svg { width: 48px; height: 28px; }
+  .cp-rot-glyph { font-size: .9rem; }
+  .cp-leap-ico { height: 28px; }
+  .cp-seg-btn { min-width: 0; gap: 4px; }
+  .cp-seg-btn:lang(en) { font-size: .8rem; }
+  .cp-seg-btn:lang(en) .cp-mode-ico { display: none; }
+  .sel-label { text-wrap: balance; word-break: auto-phrase; }
+  .sel-desc:lang(ja) { white-space: normal; }
+  .confirm-row { grid-template-columns: 96px minmax(0, 1fr); }
+  .game[data-dock="review"] .review-card .card-title { left: auto; right: calc(var(--dock-w) + var(--safe-r) + 70px); bottom: calc(8px + var(--safe-b)); } /* the time left online: at the edge of the board, beside the small map */
+
+  /* the small map keeps to the edge of the board, as upright */
+  .game[data-map="small"] .schematic-panel { margin-bottom: calc(7px + var(--safe-b)); }
+  .game[data-map="small"][data-pc-map-exp="false"] .schematic-panel { width: 56px; }
+  .game[data-map="small"][data-pc-map-exp="false"] .sch-layers { flex-direction: column; }
+  .game[data-map="small"][data-pc-map-exp="false"] .sch-layer { flex: none; }
+  .game[data-map="small"][data-pc-map-exp="true"] .sch-tag { width: 1em; } /* only its arrow */
+
+  /* … and after the end */
+  .game[data-dock="over"] .controls-panel { grid-template: 44px minmax(0, 1fr) 44px / minmax(0, 1fr); }
+  .result-lead { place-self: center; padding: 0; }
+  .result-card .col-btns .btn:lang(en) { gap: .35em; padding: 0 .2em; font-size: .8rem; }
+  .game[data-dock="over"] .foot-card { grid-area: 3 / 1; justify-self: stretch; }
+  .game[data-dock="over"] :is(.log-toggle, .last-pill) { flex: 1; justify-content: center; }
+
+  /* the help: the panel is at the right, its tabs are on top */
+  .if-panel-right, .if-tabs-top { display: inline; }
+  .if-panel-below, .if-tabs-side { display: none; }
+
+  /* ── The windows keep to the same margins ── */
+  .modal-backdrop { padding: 10px max(16px, env(safe-area-inset-right, 0px)) max(10px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+  .modal, .modal-stack { max-height: calc(100vh - 10px - max(10px, env(safe-area-inset-bottom, 0px))); max-height: calc(100dvh - 10px - max(10px, env(safe-area-inset-bottom, 0px))); }
+  .modal { padding: 14px 20px; }
+  .modal-title { margin-bottom: 9px; }
+  .modal-x { top: 10px; right: 13px; }
+  .modal-x::before { content: ""; position: absolute; inset: -5px; } /* a finger gets 44px */
+  .modal-actions { /* always in view: what does not fit scrolls under them */
+    position: sticky; bottom: -14px; z-index: 2; margin: 6px -20px -14px; padding: 8px 20px 14px;
+    background: linear-gradient(180deg, transparent, var(--panel) 8px);
+  }
+  .modal-actions .btn { min-height: 44px; }
+  .settings .row.auto-scroll { display: none; } /* as upright */
+  .records th, .records td { padding-block: .3rem; }
+  .rank-body { height: max(120px, calc(100vh - 212px)); height: max(120px, calc(100dvh - 212px)); }
+  .ranking { gap: 6px; }
+  .rank-mine { min-height: 0; padding-top: 6px; }
+  /* online: looking for someone, a code, the first time */
+  .net-modal { width: min(500px, 100%); }
+  .net-search { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 24px; text-align: left; }
+  .net-radar { grid-row: 1 / 5; margin: 0 0 0 12px; }
+  .net-chips { justify-content: flex-start; }
+  .net-found .net-chips { justify-content: center; }
+  .net-me { margin: 0; }
+  .net-lead { margin-bottom: 6px; line-height: 1.5; }
+  .net-code { gap: 6px; }
+  .net-code .net-lead { margin: 0; }
+  .code-show { flex-flow: row nowrap; padding: 8px 14px; }
+  .code-show .btn { min-height: 44px; }
+  .net-code .net-status { margin: 0; }
+  .net-note { margin-top: 4px; }
+  .net-points { gap: 5px; margin-bottom: 9px; }
+  .net-points li { padding: .32rem .78rem; line-height: 1.5; }
+  /* the result fits in without scrolling; 「盤面を確認する」 is beside it */
+  .result-modal { padding: 10px 20px 14px; }
+  .result { gap: 6px; padding-top: 0; }
+  .result-hero { gap: 4px; }
+  .rchip { width: 46px; height: 46px; font-size: 1.45rem; }
+  .result-title { margin-top: 2px; font-size: 1.6rem; line-height: 1.3; }
+  .result-details-inner { gap: 6px; }
+  .stats { margin-top: 2px; }
+  .stats div { padding: .32rem .5rem; }
+  .result-modal .modal-actions { flex-wrap: nowrap; }
+  .result-modal:has(.unlock) { width: min(640px, 100%); }
+  .unlock { margin-top: 0; padding: .5rem .9rem; }
+  .result-modal.win-stage1 .result-hero { transform: translateY(56px) scale(1.16); }
+  .modal-stack { flex-direction: row; justify-content: center; align-items: stretch; gap: 10px; overflow: visible; }
+  .modal-stack > .modal { max-height: inherit; }
+  .modal-stack > .modal:not(.win-stage1) { overflow-y: auto; }
+  .modal-stack > .result-modal { flex: 0 1 430px; }
+  .modal-stack > .modal-aside { flex: 0 0 min(250px, 40%); display: flex; flex-direction: column; justify-content: center; padding: 14px 16px; }
+  .modal-aside .btn { min-height: 44px; }
+  .modal-stack > .result-modal.win-stage1 .result-hero { transform: translate(130px, 56px) scale(1.16); }
+
+  /* the CPU's set-up fits in, too: the strength and who starts at the left, the clock and 「対戦開始」 at the right */
+  .setup-modal { width: min(720px, 100%); }
+  .cpu-setup { display: grid; grid-template: auto auto / minmax(0, 1fr) minmax(0, 1fr); gap: 12px 22px; }
+  .cpu-setup section:last-child { grid-area: 1 / 2 / 3 / 3; }
+  .cpu-setup h3 { margin-bottom: 6px; }
+  .lv-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+  .lv-card { padding: .6rem 0 .55rem; gap: 6px; }
+  .lv-num { font-size: .8rem; }
+  .lv-meter { gap: 2px; }
+  .lv-meter i { width: 4px; }
+  .cpu-setup .seg button { min-height: 44px; padding-inline: .3rem; text-wrap: balance; }
+  .cpu-setup .seg:not(.order) button { flex: 1 1 auto; } /* the clock: each choice as wide as its words, which then stay on one line */
+  .setup-note { word-break: auto-phrase; }
+  @media (min-width: 621px) {
+    .cpu-setup section:last-child { padding-bottom: 56px; }
+    .setup-modal .modal-actions { position: absolute; right: 20px; bottom: 14px; margin: 0; padding: 0; background: none; }
+  }
+  @media (max-width: 700px) { .cpu-setup .seg:not(.order) button { padding-inline: .25rem; font-size: .7rem; } }
+  @media (max-width: 620px) {
+    .lv-num { font-size: .68rem; }
+    .lv-meter { gap: 1.5px; }
+    .lv-meter i { width: 3.5px; }
+  }
+  @media (max-height: 304px) {
+    .setup-modal { padding-top: 8px; }
+    .setup-modal .modal-title { margin-bottom: 7px; }
+    .cpu-setup .seg button { min-height: 38px; }
+  }
+
+  /* ── The title: the logo between the two buttons in the corners, the menu at the left, the cube at the right ── */
+  body { overflow: auto; } /* on a very low screen the page scrolls */
+  #app { height: auto; min-height: 100vh; min-height: 100dvh; }
+  .title { height: auto; }
+  .title-stage { inset: 44px 0 0 52%; }
+  .title-vignette { background: linear-gradient(90deg, rgba(18, 22, 31, .94) 0%, rgba(18, 22, 31, .82) 36%, rgba(18, 22, 31, .28) 62%, rgba(18, 22, 31, 0) 84%); }
+  .title-lang { top: 10px; left: calc(14px + env(safe-area-inset-left, 0px)); }
+  .title-corner { top: 10px; right: calc(14px + env(safe-area-inset-right, 0px)); }
+  .corner-toggle { height: 44px; }
+  .title-ui {
+    --link-w: 150px; /* what 「全画面で遊ぶ」 needs beside the menu */
+    display: grid; grid-template: "logo logo" auto "menu ." minmax(0, 1fr) / minmax(0, min(410px, 100% - var(--link-w))) minmax(0, 1fr); align-items: center; gap: 6px 0;
+    height: auto; min-height: 100vh; min-height: 100dvh;
+    padding: 12px calc(16px + env(safe-area-inset-right, 0px)) calc(28px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
+  }
+  .title-ui:lang(en) { --link-w: 185px; }
+  .logo-wrap { grid-area: logo; justify-self: center; text-align: center; }
+  .logo { font-size: 2.1rem; }
+  .subtitle, .subtitle:lang(en) { margin-top: .3rem; font-size: .72rem; }
+  .menu { grid-area: menu; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; width: 100%; }
+  .menu > .resume { grid-column: 1 / -1; }
+  .menu-btn { gap: .5rem; padding: .84rem 1rem; }
+  /* the choices inside ローカル, インターネット and 戦績: one under the other, for their names are long; 「戻る」 is above them */
+  .menu:not([data-view="main"]) { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+  .menu:not([data-view="main"]) > .menu-btn { grid-column: 1 / -1; padding-block: .68rem; }
+  .menu > .menu-head { grid-area: 1 / 1; align-self: center; margin: 0; }
+  .menu > .menu-back { grid-area: 1 / 2; min-height: 44px; margin: 0; }
+  .wide-link { position: absolute; right: calc(14px + env(safe-area-inset-right, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); margin: 0; }
+  .title-foot { left: calc(18px + env(safe-area-inset-left, 0px)); right: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); text-align: left; }
+
+  /* Narrower ones (small and older phones): the pieces left stay on one line */
+  @media (max-width: 660px) {
+    .hud-side, .hud-side.x { column-gap: 5px; padding-inline: 5px; }
+    .game .hud-side .hud-chip { width: 22px; height: 22px; font-size: .78rem; }
+    .hud-name { letter-spacing: -.02em; }
+    .dots { gap: 1px; }
+    .dots i { width: 5.5px; height: 5.5px; }
+    .hud-hand { gap: 0 3px; }
+    .hud-clock.sec, .hud-side.x .hud-clock.sec { letter-spacing: -.03em; }
+    .stage-step1-bar { max-width: calc(100% - 8px); }
+    .s1-stage-pill.pick { gap: 7px; padding-left: 11px; font-size: .74rem; }
+    .s1-stage-pill.pick .btn { padding: 0 .7rem; font-size: .74rem; }
+    .result-card .col-btns .btn { gap: .35em; padding: 0 .2em; font-size: .8rem; }
+  }
+  @media (max-width: 600px) {
+    .hud-hand { letter-spacing: -.03em; }
+    .dots i { width: 5px; height: 5px; }
+    .s1-stage-pill.pick:lang(en), .s1-stage-pill.pick .btn:lang(en) { font-size: .68rem; }
+    .fwin-tab .cp-ax-thumb-svg { width: 20px; }
+    .fwin-tab.on .cp-ax-thumb-svg { width: 24px; }
+    .fwin-act-btn .cp-turn-svg { width: 42px; height: 25px; }
+    .controls-panel .sel-label { font-size: .66rem; }
+    .game .controls-panel .outcome { padding-inline: .34rem; font-size: .62rem; line-height: 1.2; }
+    .lg-who { display: none; } /* the move log: 〇 and × say it, too */
+    .back-result { gap: .3em; padding-inline: .6em; font-size: .78rem; }
+    .result-card .col-btns .btn:lang(en) { font-size: .72rem; }
+  }
+
+  /* Lower still (the browser's bars on a small phone): the number of moves goes out of sight, for the clocks */
+  @media (max-height: 304px) {
+    .game { --dock-gap: 5px; --dock-btn: 44px; }
+    .topbar { grid-template-rows: auto minmax(42px, 62px) minmax(42px, 62px) minmax(auto, 1fr); gap: 5px; padding-block: 5px calc(5px + var(--safe-b)); }
+    .hud-status, .game:not([data-bar="clock"]) .hud-status { min-height: auto; }
+    .hud-ply { display: none; }
+    .hud-sub { flex-wrap: nowrap; gap: .1rem; }
+    .hud-sub .st { padding-inline: .3rem; }
+    .game .hud-side, .game .hud-side.x { padding-block: 0; row-gap: 0; }
+    .game .hud-side :is(.hud-name, .hud-hand) { line-height: 1.2; }
+    .dots { height: 1.2em; }
+    .game .hud-side .hud-clock { font-size: .92rem; line-height: 1; }
+    .game .hud-side .hud-clock.sec { font-size: .82rem; }
+    .outcome:lang(en) { padding-block: .08rem; font-size: .66rem; line-height: 1.2; } /* its forecasts take more lines */
+  }
+}
