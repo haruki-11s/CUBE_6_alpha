@@ -3,8 +3,8 @@
   #app { height: auto; min-height: 100dvh; }
   kbd { display: none; }
   .rules-panel kbd { display: inline-block; }
-  .if-panel-right { display: none; }
-  .if-panel-below { display: inline; }
+  .if-panel-right, .if-tabs-side { display: none; }
+  .if-panel-below, .if-tabs-top { display: inline; }
   .title-stage { inset: 0; }
   .title-vignette {
     background: linear-gradient(180deg, rgba(18, 22, 31, .76) 0%, rgba(18, 22, 31, .34) 30%, rgba(18, 22, 31, .88) 62%, #131720 100%);

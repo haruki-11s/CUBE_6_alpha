@@ -55,7 +55,7 @@
 .step1-help-card .lead { font-size: .78rem; line-height: 1.56; color: var(--text-2); }
 .step1-help-card .lead small { display: inline-block; margin-top: 2px; font-size: .71rem; color: var(--text-3); }
 
-.if-panel-below { display: none; }
+.if-panel-below, .if-tabs-top { display: none; }
 
 /* Compact Popover Menu Anchored Directly Over the × Button (No Full-Screen Backdrop) */
 .s1h-pop {
