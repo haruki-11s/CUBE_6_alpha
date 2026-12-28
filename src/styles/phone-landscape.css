@@ -166,6 +166,119 @@
   .if-panel-right, .if-tabs-top { display: inline; }
   .if-panel-below, .if-tabs-side { display: none; }
 
+  /* ── The windows keep to the same margins ── */
+  .modal-backdrop { padding: 10px max(16px, env(safe-area-inset-right, 0px)) max(10px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+  .modal, .modal-stack { max-height: calc(100vh - 10px - max(10px, env(safe-area-inset-bottom, 0px))); max-height: calc(100dvh - 10px - max(10px, env(safe-area-inset-bottom, 0px))); }
+  .modal { padding: 14px 20px; }
+  .modal-title { margin-bottom: 9px; }
+  .modal-x { top: 10px; right: 13px; }
+  .modal-x::before { content: ""; position: absolute; inset: -5px; } /* a finger gets 44px */
+  .modal-actions { /* always in view: what does not fit scrolls under them */
+    position: sticky; bottom: -14px; z-index: 2; margin: 6px -20px -14px; padding: 8px 20px 14px;
+    background: linear-gradient(180deg, transparent, var(--panel) 8px);
+  }
+  .modal-actions .btn { min-height: 44px; }
+  .settings .row.auto-scroll { display: none; } /* as upright */
+  .records th, .records td { padding-block: .3rem; }
+  .rank-body { height: max(120px, calc(100vh - 212px)); height: max(120px, calc(100dvh - 212px)); }
+  .ranking { gap: 6px; }
+  .rank-mine { min-height: 0; padding-top: 6px; }
+  /* online: looking for someone, a code, the first time */
+  .net-modal { width: min(500px, 100%); }
+  .net-search { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 24px; text-align: left; }
+  .net-radar { grid-row: 1 / 5; margin: 0 0 0 12px; }
+  .net-chips { justify-content: flex-start; }
+  .net-found .net-chips { justify-content: center; }
+  .net-me { margin: 0; }
+  .net-lead { margin-bottom: 6px; line-height: 1.5; }
+  .net-code { gap: 6px; }
+  .net-code .net-lead { margin: 0; }
+  .code-show { flex-flow: row nowrap; padding: 8px 14px; }
+  .code-show .btn { min-height: 44px; }
+  .net-code .net-status { margin: 0; }
+  .net-note { margin-top: 4px; }
+  .net-points { gap: 5px; margin-bottom: 9px; }
+  .net-points li { padding: .32rem .78rem; line-height: 1.5; }
+  /* the result fits in without scrolling; 「盤面を確認する」 is beside it */
+  .result-modal { padding: 10px 20px 14px; }
+  .result { gap: 6px; padding-top: 0; }
+  .result-hero { gap: 4px; }
+  .rchip { width: 46px; height: 46px; font-size: 1.45rem; }
+  .result-title { margin-top: 2px; font-size: 1.6rem; line-height: 1.3; }
+  .result-details-inner { gap: 6px; }
+  .stats { margin-top: 2px; }
+  .stats div { padding: .32rem .5rem; }
+  .result-modal .modal-actions { flex-wrap: nowrap; }
+  .result-modal:has(.unlock) { width: min(640px, 100%); }
+  .unlock { margin-top: 0; padding: .5rem .9rem; }
+  .result-modal.win-stage1 .result-hero { transform: translateY(56px) scale(1.16); }
+  .modal-stack { flex-direction: row; justify-content: center; align-items: stretch; gap: 10px; overflow: visible; }
+  .modal-stack > .modal { max-height: inherit; }
+  .modal-stack > .modal:not(.win-stage1) { overflow-y: auto; }
+  .modal-stack > .result-modal { flex: 0 1 430px; }
+  .modal-stack > .modal-aside { flex: 0 0 min(250px, 40%); display: flex; flex-direction: column; justify-content: center; padding: 14px 16px; }
+  .modal-aside .btn { min-height: 44px; }
+  .modal-stack > .result-modal.win-stage1 .result-hero { transform: translate(130px, 56px) scale(1.16); }
+
+  /* the CPU's set-up fits in, too: the strength and who starts at the left, the clock and 「対戦開始」 at the right */
+  .setup-modal { width: min(720px, 100%); }
+  .cpu-setup { display: grid; grid-template: auto auto / minmax(0, 1fr) minmax(0, 1fr); gap: 12px 22px; }
+  .cpu-setup section:last-child { grid-area: 1 / 2 / 3 / 3; }
+  .cpu-setup h3 { margin-bottom: 6px; }
+  .lv-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+  .lv-card { padding: .6rem 0 .55rem; gap: 6px; }
+  .lv-num { font-size: .8rem; }
+  .lv-meter { gap: 2px; }
+  .lv-meter i { width: 4px; }
+  .cpu-setup .seg button { min-height: 44px; padding-inline: .3rem; text-wrap: balance; }
+  .cpu-setup .seg:not(.order) button { flex: 1 1 auto; } /* the clock: each choice as wide as its words, which then stay on one line */
+  .setup-note { word-break: auto-phrase; }
+  @media (min-width: 621px) {
+    .cpu-setup section:last-child { padding-bottom: 56px; }
+    .setup-modal .modal-actions { position: absolute; right: 20px; bottom: 14px; margin: 0; padding: 0; background: none; }
+  }
+  @media (max-width: 700px) { .cpu-setup .seg:not(.order) button { padding-inline: .25rem; font-size: .7rem; } }
+  @media (max-width: 620px) {
+    .lv-num { font-size: .68rem; }
+    .lv-meter { gap: 1.5px; }
+    .lv-meter i { width: 3.5px; }
+  }
+  @media (max-height: 304px) {
+    .setup-modal { padding-top: 8px; }
+    .setup-modal .modal-title { margin-bottom: 7px; }
+    .cpu-setup .seg button { min-height: 38px; }
+  }
+
+  /* ── The title: the logo between the two buttons in the corners, the menu at the left, the cube at the right ── */
+  body { overflow: auto; } /* on a very low screen the page scrolls */
+  #app { height: auto; min-height: 100vh; min-height: 100dvh; }
+  .title { height: auto; }
+  .title-stage { inset: 44px 0 0 52%; }
+  .title-vignette { background: linear-gradient(90deg, rgba(18, 22, 31, .94) 0%, rgba(18, 22, 31, .82) 36%, rgba(18, 22, 31, .28) 62%, rgba(18, 22, 31, 0) 84%); }
+  .title-lang { top: 10px; left: calc(14px + env(safe-area-inset-left, 0px)); }
+  .title-corner { top: 10px; right: calc(14px + env(safe-area-inset-right, 0px)); }
+  .corner-toggle { height: 44px; }
+  .title-ui {
+    --link-w: 150px; /* what 「全画面で遊ぶ」 needs beside the menu */
+    display: grid; grid-template: "logo logo" auto "menu ." minmax(0, 1fr) / minmax(0, min(410px, 100% - var(--link-w))) minmax(0, 1fr); align-items: center; gap: 6px 0;
+    height: auto; min-height: 100vh; min-height: 100dvh;
+    padding: 12px calc(16px + env(safe-area-inset-right, 0px)) calc(28px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
+  }
+  .title-ui:lang(en) { --link-w: 185px; }
+  .logo-wrap { grid-area: logo; justify-self: center; text-align: center; }
+  .logo { font-size: 2.1rem; }
+  .subtitle, .subtitle:lang(en) { margin-top: .3rem; font-size: .72rem; }
+  .menu { grid-area: menu; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; width: 100%; }
+  .menu > .resume { grid-column: 1 / -1; }
+  .menu-btn { gap: .5rem; padding: .84rem 1rem; }
+  /* the choices inside ローカル, インターネット and 戦績: one under the other, for their names are long; 「戻る」 is above them */
+  .menu:not([data-view="main"]) { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+  .menu:not([data-view="main"]) > .menu-btn { grid-column: 1 / -1; padding-block: .68rem; }
+  .menu > .menu-head { grid-area: 1 / 1; align-self: center; margin: 0; }
+  .menu > .menu-back { grid-area: 1 / 2; min-height: 44px; margin: 0; }
+  .wide-link { position: absolute; right: calc(14px + env(safe-area-inset-right, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); margin: 0; }
+  .title-foot { left: calc(18px + env(safe-area-inset-left, 0px)); right: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); text-align: left; }
+
   /* Narrower ones (small and older phones): the pieces left stay on one line */
   @media (max-width: 660px) {
     .hud-side, .hud-side.x { column-gap: 5px; padding-inline: 5px; }
