@@ -276,9 +276,6 @@ export function onControlEvent(e: ControlEvent): void {
       setPeekLast(e.on);
       updatePreview();
       break;
-    case 'axisSwitch':
-      sound.click();
-      break;
     case 'toggleLog':
       sound.toggle(e.open);
       break;

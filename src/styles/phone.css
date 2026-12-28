@@ -31,51 +31,6 @@
   .v2-art { grid-column: 2; }
   .v2-txt { grid-column: 2; }
   .keys td:first-child { white-space: normal; width: 38%; min-width: 6.8em; padding-right: .75rem; }
-  .mob-axis-tabs {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
-    margin-bottom: 7px; padding: 3px; border-radius: 10px;
-    background: var(--panel-2); border: 1px solid var(--line); box-shadow: var(--well);
-  }
-  .mob-axis-btn {
-    position: relative; display: inline-flex; align-items: center; justify-content: center; gap: .36rem;
-    padding: .36rem .4rem; border: 1px solid transparent; border-radius: 7px;
-    background: transparent; color: var(--text-2); font-size: .78rem; font-weight: 700;
-    transition: background .14s, border-color .14s, color .14s;
-  }
-  .mob-axis-btn .ax-dot {
-    display: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ax);
-  }
-  .mob-axis-btn.has-sel .ax-dot { display: inline-block; }
-  .mob-axis-btn[aria-selected="true"] {
-    background: color-mix(in srgb, var(--ax) 18%, var(--key));
-    border-color: color-mix(in srgb, var(--ax) 55%, transparent);
-    color: var(--ax);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, .24);
-  }
-  .op-wrap[data-mob-axis="X"] .op-axis:not([data-ax="X"]),
-  .op-wrap[data-mob-axis="Y"] .op-axis:not([data-ax="Y"]),
-  .op-wrap[data-mob-axis="Z"] .op-axis:not([data-ax="Z"]) { display: none; }
-  .op-axis { padding: 8px 9px; }
-  .op-axis-h { display: flex; flex-direction: column-reverse; gap: 8px; }
-  .op-axis-h .op-ax-bar { margin-bottom: 0; }
-  .op-axis-h .op-ax-title,
-  .op-axis-v .op-ax-bar { display: none; }
-  .op-axis-h .op-ax-slide { width: 100%; justify-content: space-between; gap: 10px; }
-  .op-axis-h .op-ax-k { font-size: .74rem; padding-left: 2px; }
-  .op-axis-h .op-slide-cell { flex: 1; padding: 3px; border-radius: 10px; gap: 5px; }
-  .op-axis-h .op-slide-cell .op-btn { height: 36px; border-radius: 7px; }
-  .op-axis-h .op-slide-cell .op-sl { font-size: 1.08rem; }
-  .op-h-layers { gap: 6px; }
-  .op-lv-lbl { font-size: .72rem; }
-  .op-v-body { grid-template-columns: minmax(0, 1fr) 86px; gap: 8px; }
-  .op-v-layers { gap: 5px; }
-  .op-v-row { grid-template-columns: 2.5em minmax(0, 1fr); gap: 5px; }
-  .op-v-row .op-lv-lbl { font-size: .74rem; }
-  .op-v-row .op-btn { height: 36px; }
-  .op-v-slide .op-ax-k { font-size: .72rem; }
-  .op-slide-v .op-btn { min-height: 40px; }
-  .op-axes .op-btn { height: 36px; }
-  .op-legend { margin-top: 6px; }
   .rule-split, .dia-row, .cards3 { grid-template-columns: 1fr; }
   .lv-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .lv-card { padding: .62rem .2rem .58rem; gap: 6px; }
