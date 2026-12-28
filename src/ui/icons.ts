@@ -10,6 +10,8 @@ const PATHS = {
   undo: '<polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/>',
   rotCCW: '<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>',
   rotCW: '<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>',
+  full: '<path d="M3 9V4.6A1.6 1.6 0 0 1 4.6 3H9"/><path d="M15 3h4.4A1.6 1.6 0 0 1 21 4.6V9"/><path d="M21 15v4.4a1.6 1.6 0 0 1-1.6 1.6H15"/><path d="M9 21H4.6A1.6 1.6 0 0 1 3 19.4V15"/>',
+  fullOff: '<path d="M9 3v4.4A1.6 1.6 0 0 1 7.4 9H3"/><path d="M15 3v4.4A1.6 1.6 0 0 0 16.6 9H21"/><path d="M15 21v-4.4a1.6 1.6 0 0 1 1.6-1.6H21"/><path d="M9 21v-4.4A1.6 1.6 0 0 0 7.4 15H3"/>',
   expand: '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>',
   zoomIn: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/>',
   zoomOut: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/>',

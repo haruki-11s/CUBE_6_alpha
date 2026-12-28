@@ -12,11 +12,11 @@ import { changeSetting } from '../src/ui/settings';
 import { PLAYER_COLORS } from '../src/ui/theme';
 import { clockOff, resetPlayTime } from '../src/ui/play/clock';
 import {
-  endReview, markBusy, putGame, reopenGame, resetChoice, setCpuActing, setHoverMove, setMatch, setPadSelectedSlice, setPeekLast,
+  canDirectOperate, endReview, isPickable, markBusy, putGame, reopenGame, resetChoice, setCpuActing, setHoverMove, setMatch, setPadSelectedSlice, setPeekLast,
   setReviewing, setReviewUntil, setSelectedMove, stopGame, type GameMatch,
 } from '../src/ui/play/session';
 import {
-  bannerView, boardView, cancelTip, ghostAt, helpView, mapView, panelView, pcStep2, phoneStep2, pillView, previewView,
+  bannerView, boardView, cancelTip, dockView, ghostAt, helpView, mapView, panelView, pcStep2, pillView, previewView,
   resultView, sideView, statusView,
 } from '../src/ui/play/view';
 
@@ -113,6 +113,18 @@ describe('the board', () => {
     expect(boardView()).toMatchObject({ targets: [], oppTurn: true });
     show(ended('mate', 'O'), local);
     expect(boardView()).toMatchObject({ targets: [], over: true });
+  });
+
+  it('the CPU\'s turn is closed to you from its first moment, before it starts to think', () => {
+    show(initialGameState(), cpu('X'));
+    expect(boardView()).toMatchObject({ targets: [], oppTurn: true });
+    expect(isPickable(13)).toBe(false);
+    expect([statusView().thinking, pillView()?.kind, helpView({ 1: false, 2: false })]).toEqual([true, 'opp', null]);
+    step2('mate', 'X', cpu('O'));
+    expect([canDirectOperate(), dockView().state, panelView().cpu?.acting]).toEqual([false, 'opp1', true]);
+    // and it is over once its cube move turns: you are next
+    markBusy(true);
+    expect([boardView().oppTurn, panelView().cpu?.acting]).toEqual([false, false]);
   });
 
   it('with all pieces placed: your own pieces, then the empty cells for the piece picked up', () => {
@@ -355,22 +367,59 @@ describe('the announcement of a turn', () => {
 });
 
 describe('what is in view at a time', () => {
-  const both = (): boolean[] => [phoneStep2(), pcStep2()];
+  const both = (): [string, boolean] => [dockView().state, pcStep2()];
 
-  it('phones: the tabs in your step ② and while checking; PCs: the small map from step ② on and after the end', () => {
+  it('phones: the dock changes with the step; PCs: the small map from step ② on and after the end', () => {
     show(initialGameState(), local);
-    expect(both()).toEqual([false, false]);
+    expect(both()).toEqual(['map', false]);
     step2('mate', 'O', local);
-    expect(both()).toEqual([true, true]);
+    expect(both()).toEqual(['ops', true]);
+    setSelectedMove(POS.mate.cube);
+    expect(both()).toEqual(['ops', true]);
+    show(movePhase(), local, { phase: 'step1-move-from', selectedFrom: cell([0, 0, 0]) });
+    expect(both()).toEqual(['map', false]);
     step2('mate', 'X', cpu('O'));
     setCpuActing(true);
-    expect(both()).toEqual([false, true]);
+    expect(both()).toEqual(['opp1', true]);
     step2('mate', 'X', online('O'));
-    expect(both()).toEqual([false, true]);
+    expect(both()).toEqual(['opp1', true]);
     show(ended('mate', 'O'), cpu('X'));
-    expect(both()).toEqual([false, true]);
+    expect(both()).toEqual(['over', true]);
     setReviewing(true);
-    expect(both()).toEqual([true, true]);
+    expect(both()).toEqual(['review', true]);
+  });
+
+  it('phones: your own turn and the end need no line over the map', () => {
+    show(initialGameState(), cpu('O'));
+    expect(dockView().note).toBeNull();
+    step2('mate', 'O', cpu('O'));
+    setSelectedMove(POS.mate.cube);
+    expect(dockView()).toEqual({ state: 'ops', note: null });
+    show(ended('mate', 'O'), cpu('X'));
+    expect(dockView()).toEqual({ state: 'over', note: null });
+  });
+
+  it('phones: the line of the CPU\'s turn says that it thinks, then names its cube move', () => {
+    show(initialGameState(), cpu('X', 2));
+    const thinking = { state: 'opp1', note: { kind: 'thinking', text: t().controls.cpuThinking, who: 'Lv.2' } };
+    expect(dockView()).toEqual(thinking); // from the first moment on
+    setCpuActing(true);
+    expect(dockView()).toEqual(thinking);
+    step2('mate', 'X', cpu('O', 2));
+    setCpuActing(true);
+    expect(dockView()).toEqual({ state: 'opp1', note: { kind: 'thinking', text: t().controls.cpuChoosing, who: 'Lv.2' } });
+    setSelectedMove(POS.mate.cube);
+    expect(dockView()).toEqual({ state: 'opp2', note: { kind: 'move', who: t().controls.tagCpu, move: POS.mate.cube } });
+  });
+
+  it('phones: an online opponent is called by name, and its cube move is not the CPU\'s', () => {
+    show(initialGameState(), online('X'));
+    expect(dockView()).toEqual({ state: 'opp1', note: { kind: 'thinking', text: t().online.oppThinking, who: OPP } });
+    step2('mate', 'X', online('O'));
+    expect(dockView().note).toEqual({ kind: 'thinking', text: t().online.oppChoosing, who: OPP });
+    setCpuActing(true);
+    setSelectedMove(POS.mate.cube);
+    expect(dockView()).toEqual({ state: 'opp2', note: { kind: 'move', who: t().online.opponent, move: POS.mate.cube } });
   });
 });
 

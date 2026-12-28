@@ -1,0 +1,345 @@
+/* ═══════════════════════════════ Phones: the play screen ═════════════════════
+   Up to 760 px wide. Nothing on it moves: the players at the top, the board in the middle, and below it a dock that
+   always has the same height. What the dock holds changes with the turn (data-dock, see dockView in ui/play/view.ts).
+   The board map is in the dock, or small at the edge of the board (data-map). */
+@media (max-width: 760px) {
+  html:has(.game), html:has(.game) body { overscroll-behavior: none; }
+  .game {
+    --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
+    --dock-pad: 8px; --dock-gap: 6px; --dock-btn: 48px;
+    --dock-row: clamp(161px, 25vh, 178px); /* under the first row (44px) of the dock */
+    --dock-h: calc(var(--dock-pad) * 2 + 44px + var(--dock-gap) + var(--dock-row) + var(--safe-b));
+    --side: max(6px, calc(50% - 280px)); /* small tablets: the dock keeps to the middle */
+    position: relative; height: 100vh; height: 100dvh; min-height: 460px; overflow: hidden; touch-action: manipulation;
+    grid-template: "top" max-content "stage" minmax(0, 1fr) "dock" var(--dock-h) / minmax(0, 1fr);
+  }
+  @supports (height: 1dvh) {
+    .game { --dock-row: clamp(161px, 25dvh, 178px); }
+    @media (min-height: 460px) { body:has(.game) { overflow: hidden; } }
+  }
+
+  /* ── The top bar: the state and the buttons, then the two players ── */
+  .topbar {
+    display: grid; grid-template: 44px 44px / minmax(0, 1fr) minmax(0, 1fr); gap: 4px 6px;
+    padding: calc(4px + var(--safe-t)) 6px 5px;
+  }
+  .brand, .top-actions :is([data-act="symbols"], [data-act="sound"]) { display: none; }
+  .hud { display: contents; }
+  .hud-status { grid-area: 1 / 1 / 2 / 3; place-self: center start; align-items: flex-start; gap: 3px; min-width: 0; padding-left: 5px; }
+  .hud-main { font-size: .92rem; letter-spacing: .05em; padding: 0; }
+  .hud-status.check .hud-main { padding: .06rem .8rem .06rem .95rem; letter-spacing: .16em; }
+  .hud-sub { gap: .18rem; font-size: .66rem; line-height: 1.3; }
+  .hud-sub .st { padding: 0 .4rem; }
+  .hud-ply { margin-left: .3rem; }
+  .hud-who { display: none; }
+  .top-actions { grid-area: 1 / 1 / 2 / 3; justify-self: end; gap: 4px; }
+  .icon-btn { width: 44px; height: 44px; border-radius: 12px; }
+  .icon-btn .ico { width: 20px; height: 20px; }
+  .hud-side { height: 100%; max-width: none; padding: 3px 8px 3px 5px; gap: 7px; border-radius: 13px; }
+  .hud-side.o { grid-area: 2 / 1; justify-self: stretch; }
+  .hud-side.x { grid-area: 2 / 2; justify-self: stretch; padding: 3px 5px 3px 8px; }
+  .hud-side:not(.cur) { opacity: .74; }
+  .hud-chip { width: 29px; height: 29px; font-size: .96rem; }
+  .hud-name { font-size: .74rem; letter-spacing: 0; }
+  .hud-hand { gap: 0 4px; font-size: .66rem; }
+  .hud-hand-n { display: none; }
+  .hud-hand-s { display: inline; }
+  .dots { gap: 2px; }
+  .dots i { width: 6px; height: 6px; }
+  .hud-clock { min-width: 52px; padding-left: 5px; justify-content: flex-end; font-size: .92rem; }
+  .hud-side.x .hud-clock { padding: 0 5px 0 0; justify-content: flex-start; }
+  .hud-clock .ico { display: none; }
+  /* online the names are long: a line for the name, and the clock beside the pieces left */
+  .game[data-bar="online"] .hud-side { display: grid; grid-template: "chip name name" 1fr "chip hand clock" 1fr / auto minmax(0, 1fr) auto; gap: 0 7px; }
+  .game[data-bar="online"] .hud-side.x { grid-template: "name name chip" 1fr "clock hand chip" 1fr / auto minmax(0, 1fr) auto; }
+  .game[data-bar="online"] .hud-info { display: contents; }
+  .game[data-bar="online"] .hud-chip { grid-area: chip; align-self: center; }
+  .game[data-bar="online"] .hud-name { grid-area: name; align-self: end; line-height: 1.35; }
+  .game[data-bar="online"] .hud-hand { grid-area: hand; align-self: center; }
+  .game[data-bar="online"] .hud-clock { grid-area: clock; align-self: center; min-width: 0; padding: 0; border: 0; line-height: 1.2; }
+  .game[data-bar="online"] .hud-clock.sec b:lang(ja) { display: inline; white-space: nowrap; font-size: .8rem; } /* 「秒読み 30」 on one line */
+  /* … and so is 「OPPONENT TURN」: 「王手」 takes the place of the number of moves under it */
+  @media (max-width: 480px) {
+    .game[data-bar="online"] .hud-status:has(.hud-badge) { position: relative; }
+    .game[data-bar="online"] .hud-badge { position: absolute; left: calc(100% - 38px); bottom: 0; }
+    .game[data-bar="online"] .hud-status:has(.hud-badge) :is(.think-dots, .hud-ply) { display: none; }
+  }
+
+  /* ── The board: the compass is also the button for the view (its size: --compass, set in scene3d.ts) ── */
+  .stage { z-index: 1; background: radial-gradient(ellipse at 50% 44%, #242c3d 0%, #151a24 76%); }
+  .stage-help { display: none; }
+  .view-btn {
+    position: absolute; left: 3px; top: 3px; z-index: 4; width: calc(var(--compass, 58px) + 2px); height: calc(var(--compass, 58px) + 18px);
+    display: flex; align-items: flex-end; justify-content: center; padding: 0; border: 0; background: none;
+  }
+  .view-btn span {
+    padding: 0 .5rem; border-radius: 999px; font-size: .64rem; font-weight: 700; line-height: 1.5; color: var(--text-2);
+    background: rgba(26, 32, 45, .86); border: 1px solid var(--line-2);
+  }
+  .view-btn[aria-expanded="true"] span { color: #131720; background: #e8eef6; }
+  .stage:has(.gizmo-off) .view-btn { height: 44px; align-items: center; } /* a low board has no compass */
+  .stage-tools { display: none; left: calc(var(--compass, 58px) + 8px); right: auto; top: 8px; bottom: auto; flex-wrap: nowrap; }
+  .game[data-view-open="true"] .stage-tools { display: flex; }
+  .game.reviewing .stage-tools { top: 62px; }
+  .stage-tools :is([data-act="zoom-in"], [data-act="zoom-out"]) { display: none; }
+  .tool-btn { min-width: 46px; height: 46px; padding: 0 .5rem; font-size: .78rem; }
+  .back-result { min-height: 44px; }
+  .banner-inner { max-width: calc(100% - 12px); }
+  .b-main { white-space: nowrap; }
+  .game:has(.step1-help-layer:not([hidden])) .turn-banner { place-items: end center; padding-bottom: 12px; } /* under the help window */
+  .toast-host { top: 10px; left: calc(50% + 31px); max-width: calc(100% - 76px); }
+  .toast { font-size: .78rem; }
+  .net-banner { top: 8px; left: calc(50% + 31px); width: max-content; max-width: calc(100% - 76px); padding: .38rem .8rem; border-radius: 18px; white-space: normal; text-wrap: balance; font-size: .76rem; line-height: 1.35; }
+  .stage-step1-bar { bottom: 8px; }
+  .s1-stage-pill { width: max-content; white-space: nowrap; }
+  .s1-stage-pill.pick { padding: 3px 4px 3px 14px; }
+  .s1-stage-pill.pick .btn { min-height: 44px; padding: 0 1rem; border-radius: 999px; font-size: .8rem; }
+  .game[data-dock="opp1"] .stage-step1-bar { display: none; } /* the dock says it */
+  /* only the names of the layers in use */
+  .label-layer.labels-on .lbl3d:not(.emph):not(.focus) { opacity: 0; }
+  .label-layer.labels-on .lbl3d.focus { background: var(--ax); color: #11161f; box-shadow: 0 4px 14px rgba(0, 0, 0, .38); }
+
+  /* The help windows, beside the compass: they never cover anything that is pressed in that step but the board. */
+  .step1-help-card { left: 66px; right: 7px; top: calc(var(--top-h, 98px) + 7px); width: auto; max-width: 420px; margin-left: auto; padding: 9px 12px; gap: 5px; animation: cardIn .16s var(--ease-out); }
+  .step1-help-card .lead { padding-right: 28px; font-size: .75rem; line-height: 1.5; }
+  .step1-help-card .s1h-head { min-height: 28px; }
+  .step1-help-card .s1h-x { top: 4px; right: 4px; width: 34px; height: 34px; }
+  .step1-help-card .s1h-x::before { content: ""; position: absolute; inset: -5px; } /* a finger gets 44px */
+  .step1-help-card .s1h-pop { top: 4px; right: 4px; }
+  .game[data-view-open="true"] .step1-help-card { display: none; }
+
+  /* ── The dock ── */
+  .dock-bg {
+    grid-area: dock; z-index: 2; display: block;
+    background: linear-gradient(180deg, #1a2130, #151b27); border-top: 1px solid var(--line-2); box-shadow: 0 -8px 22px rgba(0, 0, 0, .28);
+  }
+  .schematic-panel, .controls-panel {
+    grid-area: dock; z-index: 3; border: 0; background: none; overflow: visible;
+    padding: var(--dock-pad) var(--side) calc(var(--dock-pad) + var(--safe-b));
+  }
+
+  /* ── … with the board map: step ①, and the other side's turn ── */
+  .sch { height: 100%; display: grid; grid-template: 44px minmax(0, 1fr) / auto minmax(0, 1fr); gap: var(--dock-gap) 6px; }
+  .sch-head { padding-left: 4px; }
+  .sch-title { font-size: .84rem; letter-spacing: 0; }
+  .sch-legend { flex-wrap: nowrap; gap: 0; }
+  .sch-legend .lg { padding: 0 3px; }
+  .sch-note { display: none; }
+  .sch-layers { grid-area: 2 / 1 / 3 / 3; gap: 5px; min-height: 0; }
+  .sch-layer { display: flex; flex-direction: column; }
+  .sch-layer-label { height: 16px; margin: 0; padding: 0 5px; line-height: 16px; white-space: nowrap; }
+  .sch-tag { overflow: hidden; }
+  @media (max-width: 374px) { .sch-tag { width: 1em; } } /* no room for 「↓ 1層下へ」: only its arrow */
+  @media (max-width: 520px) { .sch-tag:lang(en) { width: 1em; } }
+  .sch-grid { flex: 1; min-height: 0; gap: 0; padding: 0; border-radius: 12px; grid-template: repeat(3, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr)); }
+  .sch-cell { place-self: center; width: calc(100% - 5px); max-width: 44px; font-size: .92rem; }
+  .sch-cell:hover:not(.hover) { transform: none; }
+  .sch-cell .sym { pointer-events: auto; }
+  .sch-cell .sym::before { content: ""; position: absolute; inset: -7px -3.4px; } /* the gaps belong to the cells, too */
+
+  /* 直前 and 棋譜, at the right of the first row; the list opens over the board */
+  .game[data-dock="map"] .controls-panel { place-self: start end; display: block; margin: var(--dock-pad) var(--side) 0 0; padding: 0; }
+  .controls-panel .foot-card { display: block; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; animation: none; }
+  .log { position: relative; }
+  .log-head { gap: 6px; min-height: 44px; }
+  .log-toggle, .last-pill { flex: none; height: 44px; border-radius: 12px; background: rgba(31, 38, 52, .92); }
+  .log-toggle { order: 1; gap: .4rem; padding: 0 12px; border: 1px solid var(--line-2); box-shadow: 0 1px 3px rgba(0, 0, 0, .2), inset 0 1px 0 rgba(255, 255, 255, .05); }
+  .log-caret { display: none; }
+  .last-pill { padding: 0 7px 0 11px; font-size: .76rem; }
+  .last-pill .ico { width: 15px; height: 15px; }
+  .last-pill .chip { padding: .1rem .45rem; font-size: .74rem; }
+  .log ol {
+    position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 9; width: min(340px, calc(100vw - 14px)); max-height: 230px; margin: 0; padding: 8px;
+    border: 1px solid var(--line-2); border-radius: 14px; background: rgba(20, 26, 40, .97); box-shadow: var(--shadow);
+  }
+
+  /* the other side's turn: a line about it instead of the first row */
+  .game:is([data-dock="opp1"], [data-dock="opp2"]) .controls-panel { display: none; }
+  .game:is([data-dock="opp1"], [data-dock="opp2"]) :is(.sch-head, .sch-legend) { visibility: hidden; }
+  .game:is([data-dock="opp1"], [data-dock="opp2"]) .dock-note {
+    grid-area: dock; align-self: start; z-index: 4; height: 44px; margin: var(--dock-pad) var(--side) 0; padding: 0 12px;
+    display: flex; align-items: center; gap: 9px; border-radius: 12px; border: 1px solid var(--line-2); background: #202838; font-size: .84rem;
+  }
+  .dock-note small { margin-left: auto; font-size: .74rem; white-space: nowrap; }
+  .dock-note b { line-height: 1.25; text-wrap: balance; }
+  .dock-note b:lang(ja) { font-size: clamp(.72rem, 3.55vw, .84rem); font-feature-settings: "palt"; }
+  .dn-tag { flex: none; padding: .12rem .55rem; border-radius: 999px; font-size: .68rem; font-weight: 700; color: var(--turn-l); border: 1px solid var(--turn-g); background: var(--turn-a); }
+  .dock-note .sch-badge { flex: none; margin-left: auto; }
+
+  /* ── The small map at the edge of the board: step ②, and after the end. Pressed, it grows. ── */
+  .game[data-map="small"] .schematic-panel {
+    grid-area: stage; place-self: end; position: relative; width: 56px; margin: 0 6px 7px 0; padding: 4px; cursor: pointer;
+    border: 1px solid var(--line-2); border-radius: 12px; background: rgba(15, 20, 30, .82);
+  }
+  .game[data-map="small"] .sch { display: flex; gap: 3px; }
+  .game[data-map="small"] .sch-legend { display: none; }
+  .game[data-map="small"] .sch-head { justify-content: center; height: 14px; padding: 0; }
+  .game[data-map="small"] .sch-title { font-size: .56rem; line-height: 14px; white-space: nowrap; }
+  .game[data-map="small"] .sch-title:lang(en) { font-size: .5rem; }
+  .game[data-map="small"] .sch-badge { padding: 0 .4rem; font-size: .56rem; line-height: 14px; }
+  .game[data-map="small"] .sch-head:has(.sch-badge:not([hidden])) .sch-title-wrap { display: none; }
+  .game[data-map="small"] .sch-zoom-btn { display: block; position: absolute; inset: 0; z-index: 2; opacity: 0; } /* all of it is the button */
+  .game[data-map="small"] .sch-cell { width: 100%; max-width: none; pointer-events: none; }
+  .game[data-map="small"][data-pc-map-exp="false"] .sch-layers { flex-direction: column; gap: 4px; }
+  .game[data-map="small"][data-pc-map-exp="false"] .sch-layer { flex: none; }
+  .game[data-map="small"][data-pc-map-exp="false"] .sch-layer-label { display: none; }
+  .game[data-map="small"][data-pc-map-exp="false"] .sch-grid { gap: 1.5px; padding: 2px; border-radius: 7px; grid-template-rows: none; }
+  .game[data-map="small"][data-pc-map-exp="false"] .sch-cell { font-size: .5rem; }
+  .game[data-map="small"][data-pc-map-exp="false"] .sch-cell.changed::before { inset: -2px; border-width: 1.5px; }
+  .game[data-map="small"][data-pc-map-exp="true"] .schematic-panel { justify-self: center; z-index: 5; width: min(420px, calc(100% - 12px)); margin-right: 0; padding: 8px; background: rgba(15, 20, 30, .95); }
+  .game[data-map="small"][data-pc-map-exp="true"] .sch-layers { gap: 6px; }
+  .game[data-map="small"][data-pc-map-exp="true"] .sch-grid { gap: 3px; padding: 4px; border-radius: 10px; grid-template-rows: none; }
+
+  /* ── … with the cube pad: step ②, and checking the board. Left: which layer. Right: how it moves, and 「確定」. ── */
+  .game:is([data-dock="ops"], [data-dock="review"]) .controls-panel {
+    display: grid; gap: var(--dock-gap) 8px;
+    grid-template: "tabs seg" 44px "pad act" var(--dock-btn) "pad sel" auto "pad out" minmax(0, 1fr) "pad cfm" var(--dock-btn) / minmax(0, 1fr) minmax(0, 1fr);
+  }
+  :is(.op-card, .review-card, .op-custom-host, .cp-col, .fwin, .fwin-body, .confirm-card) { display: contents; }
+  .game[data-map="small"] .controls-panel :is(.card-title, .check-note, .cp-cue, .lead) { display: none; }
+  .game:is([data-dock="ops"], [data-dock="review"]) .foot-card { display: none; }
+  .fwin-tabs { grid-area: tabs; flex-direction: row; align-items: stretch; gap: 5px; margin-bottom: calc(-1.5px - var(--dock-gap)); }
+  .controls-panel .fwin .fwin-tab {
+    flex: 1 1 0; flex-direction: row; gap: 4px; margin: 0 0 1.5px; padding: 0 4px var(--dock-gap);
+    border: 1px solid var(--line); border-bottom: 0; border-radius: 11px 11px 0 0;
+  }
+  .controls-panel .fwin .fwin-tab.on { flex: 1.25 1 0; margin: 0; border: 1.5px solid var(--fwin-bd); border-bottom: 0; border-radius: 11px 11px 0 0; }
+  .fwin-tab .cp-ax-thumb-svg { width: 28px; }
+  .fwin-tab.on .cp-ax-thumb-svg { width: 34px; }
+  .fwin-tab-lbl { font-size: .74rem; }
+  .controls-panel .fwin .fwin-main {
+    grid-area: pad; min-height: 0; grid-template: minmax(0, 1fr) / 46px minmax(0, 1fr); place-items: stretch;
+    padding: 5px 0 5px 5px; border-radius: 0 0 12px 12px; touch-action: none;
+  }
+  .cp-stage-svg { min-width: 0; min-height: 0; }
+  .cp-live-svg { max-width: none; height: 100%; }
+  .cp-stage-tag { display: none; } /* the keys say it */
+  .cp-keys { display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 3px; }
+  .cp-key {
+    padding: 0; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--ax) 34%, var(--line)); background: #1c2433; color: var(--ax);
+    font-family: var(--font-mono-hud); font-size: .76rem; font-weight: 800;
+  }
+  .cp-key.on { background: var(--ax); border-color: var(--ax); color: #11161f; box-shadow: 0 2px 10px color-mix(in srgb, var(--ax) 35%, transparent); }
+  .cp-key:disabled { opacity: .3; }
+  .cp-seg { grid-area: seg; border: 0; border-radius: 12px; background: var(--bg0); box-shadow: inset 0 0 0 1px var(--line-2); overflow: hidden; }
+  .cp-seg-btn { height: 44px; padding: 0; border: 0; border-radius: 11px; font-size: .84rem; }
+  .cp-seg-btn.on { background: #e8eef6; color: #131720; }
+  .fwin-act-bar { grid-area: act; padding: 0; border: 0; background: none; }
+  .fwin-act-btn { min-width: 0; height: 100%; padding: 2px 3px; gap: 3px; overflow: hidden; }
+  .fwin.pos-right .fwin-act-btn { gap: 1px; }
+  .fwin.pos-right .cp-sl-code { font-size: .74rem; }
+  .cp-leap-ico { width: 40px; }
+
+  .controls-panel .sel-label { grid-area: sel; align-items: center; justify-content: flex-start; min-height: 0; padding: 0 2px; font-size: clamp(.68rem, 3.1vw, .74rem); line-height: 1.3; }
+  .sel-desc:lang(ja) { font-feature-settings: "palt"; } /* on one line: the forecast below needs two */
+  @media (min-width: 360px) { .sel-desc:lang(ja) { white-space: nowrap; } } /* … in a font without tight kana, too */
+  .sel-tag { display: none; }
+  .outcome { grid-area: out; align-self: start; padding: .16rem .5rem; border-radius: 8px; font-size: .7rem; line-height: 1.32; text-wrap: balance; word-break: auto-phrase; }
+  .confirm-row { grid-area: cfm; grid-template-columns: 74px minmax(0, 1fr); }
+  .confirm-row .btn { padding: 0 .4em; }
+  .confirm-row .btn.big { font-size: .98rem; }
+  .confirm-row [data-act="cancel"] { order: -1; gap: .3em; font-size: .82rem; }
+
+  /* checking the board: 「誤審の訂正」 where 「確定」 is; online, the time left is at the edge of the board */
+  .misjudge { display: contents; }
+  .misjudge .btn { grid-area: cfm; }
+  .misjudge p { grid-area: out; align-self: end; font-size: .66rem; line-height: 1.35; }
+  .review-card:has(.outcome:not([hidden])) .misjudge p { display: none; }
+  .game[data-dock="review"] .review-card .card-title { position: absolute; left: 8px; bottom: calc(var(--dock-h) + 8px); display: block; margin: 0; font-size: 0; }
+  .review-card .card-title .ico { display: none; }
+
+  /* ── … and after the end ── */
+  .game[data-dock="over"] .controls-panel { display: grid; grid-template: 44px minmax(0, 1fr) / minmax(0, 1fr); gap: var(--dock-gap); }
+  .result-card { display: contents; }
+  .result-lead { grid-area: 1 / 1; place-self: center start; padding-left: 8px; font-size: 1.02rem; }
+  .game[data-dock="over"] .foot-card { grid-area: 1 / 1; justify-self: end; }
+  .result-card .col-btns { grid-area: 2 / 1; align-content: center; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin: 0; }
+  .result-card .col-btns .btn { min-height: var(--dock-btn); padding: 0 .5em; }
+  .result-card .col-btns .btn:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+}
+
+/* Lower phones: less around the same things, for the board */
+@media (max-width: 760px) and (max-height: 600px) {
+  .game { --dock-pad: 6px; --dock-gap: 5px; --dock-btn: 44px; --dock-row: 158px; }
+  .topbar { grid-template-rows: 44px 37px; row-gap: 3px; padding: calc(2px + var(--safe-t)) 6px 3px; }
+  .lbl3d { padding: 2px 6px; font-size: .68rem; }
+}
+
+/* Small phones held sideways: the page scrolls a little, and the small map lies along the edge of the low board */
+@media (max-width: 760px) and (max-height: 520px) {
+  .game[data-map="small"][data-pc-map-exp="false"] .schematic-panel { width: 156px; }
+  .game[data-map="small"][data-pc-map-exp="false"] .sch-layers { flex-direction: row; }
+  .game[data-map="small"][data-pc-map-exp="false"] .sch-layer { flex: 1; }
+}
+
+/* Narrow phones: the number of pieces left stays beside its dots, and the band with whose turn it is on one line, or two */
+@media (max-width: 380px) {
+  .hud-side { gap: 5px; padding-inline: 4px 6px; }
+  .hud-side.x { padding-inline: 6px 4px; }
+  .hud-clock { min-width: 48px; }
+  .banner-inner { gap: .5rem; padding: .5rem .9rem .5rem .55rem; }
+  .b-chip { width: 32px; height: 32px; font-size: 1.05rem; }
+  .b-main { font-size: .94rem; }
+  .b-sub { padding-left: .5rem; font-size: .72rem; }
+}
+
+/* With the full-screen button (Android, iPad) the state has less room beside the four buttons */
+@media (max-width: 400px) { .topbar:has([data-act="full"]) .think-dots { display: none; } } /* the dock has them */
+@media (max-width: 380px) {
+  .topbar:has([data-act="full"]) .hud-main { font-size: .84rem; letter-spacing: .02em; }
+  .topbar:has([data-act="full"]) .hud-sub { font-size: .62rem; }
+  .topbar:has([data-act="full"]) .hud-sub .st { padding: 0 .26rem; }
+  .topbar:has([data-act="full"]) .hud-ply { margin-left: .1rem; }
+}
+@media (max-width: 359px) { .top-actions [data-act="full"] { display: none; } } /* it is on the title and in the settings, too */
+
+/* In English the first row of the map has no room for its title beside 「直前」 and 「棋譜」, and Confirm needs some of Undo's */
+@media (max-width: 480px) { .game[data-map="dock"] .sch-title:lang(en) { display: none; } }
+@media (min-width: 360px) and (max-width: 400px) {
+  .confirm-row:lang(en) { grid-template-columns: 67px minmax(0, 1fr); }
+  .confirm-row .btn.big:lang(en) { gap: .4em; font-size: .9rem; }
+}
+
+/* … and its longest forecasts take three lines, for which the rows around them close up */
+@media (max-width: 440px) {
+  .game:is([data-dock="ops"], [data-dock="review"]) .controls-panel:lang(en) { --dock-gap: 4px; --dock-btn: 44px; }
+  .outcome:lang(en) { padding-block: .08rem; line-height: 1.2; }
+}
+
+/* Narrow phones (320px), above all for the longer English texts */
+@media (max-width: 359px) {
+  .game { --dock-row: 168px; }
+  .hud-main { font-size: .84rem; letter-spacing: .02em; }
+  .hud-main .think-dots { display: none; } /* the dock has them */
+  .hud-sub { font-size: .62rem; }
+  .hud-sub .st { padding: 0 .26rem; }
+  .hud-ply { margin-left: .1rem; }
+  .hud-side { gap: 4px; padding-inline: 4px 5px; }
+  .hud-side.x { padding-inline: 5px 4px; }
+  .hud-chip { width: 24px; height: 24px; font-size: .82rem; }
+  .hud-hand { gap: 0 3px; }
+  .dots { gap: 1.5px; }
+  .dots i { width: 5px; height: 5px; }
+  .hud-clock { min-width: 45px; font-size: .84rem; }
+  .game[data-map="dock"] .sch-title { display: none; }
+  .sch-legend { margin-left: -6px; } /* the gap after the title goes, too: 「直前」 and a long 「棋譜」 need it */
+  .log-toggle { padding-inline: 9px; }
+  .last-pill { padding-inline: 8px 5px; }
+  .dock-note b:lang(en) { font-size: .74rem; }
+  .start-inner { padding: 0; }
+  .start-go { font-size: 1.9rem; }
+  .fwin-tabs { gap: 3px; }
+  .controls-panel .fwin .fwin-tab { gap: 2px; padding-inline: 2px; }
+  .fwin-tab .cp-ax-thumb-svg { width: 24px; }
+  .fwin-tab.on .cp-ax-thumb-svg { width: 28px; }
+  .cp-seg-btn { gap: 4px; font-size: .78rem; }
+  .fwin-act-btn .cp-turn-svg { width: 48px; }
+  .cp-leap-ico { width: 34px; }
+  .fwin.pos-right .cp-sl-code { font-size: .7rem; }
+  .outcome { padding-inline: .38rem; font-size: .65rem; }
+  .confirm-row { grid-template-columns: 60px minmax(0, 1fr); gap: 5px; }
+  .confirm-row .btn.big { font-size: .86rem; }
+  .confirm-row .btn.big:lang(en) { font-size: .82rem; }
+  .confirm-row [data-act="cancel"] { font-size: .76rem; }
+  .misjudge .btn, .result-card .col-btns .btn { font-size: .8rem; }
+}

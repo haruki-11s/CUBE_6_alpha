@@ -20,7 +20,6 @@ export type ControlEvent =
   /** 取消: take back this turn's step ① (placement or move) and do it again. */
   | { type: 'cancel' }
   | { type: 'peekLast'; on: boolean }
-  | { type: 'axisSwitch'; axis: Axis }
   | { type: 'toggleLog'; open: boolean }
   | { type: 'showResult' }
   /** 「盤面を確認する」 after 詰み. */
@@ -84,9 +83,6 @@ export class Controls {
   onEvent?: (e: ControlEvent) => void;
 
   private readonly moveBtns = new Map<string, { btn: HTMLButtonElement; move: CubeMove }>();
-  private opWrap: HTMLElement | null = null;
-  private axisTabBtns: Partial<Record<Axis, HTMLButtonElement>> = {};
-  private mobAxis: Axis = 'X';
   private selLabel: HTMLElement | null = null;
   private outcomeEl: HTMLElement | null = null;
   private confirmBtn: HTMLButtonElement | null = null;
@@ -94,6 +90,7 @@ export class Controls {
   private selected: CubeMove | null = null;
   private busy = false;
   private logOpen = false;
+  private showLog: (open: boolean) => void = () => {};
   private cpuActing = false;
   private cpuSide: Player | null = null;
   /** The other side is a person playing online (not the CPU). */
@@ -155,37 +152,11 @@ export class Controls {
     return el;
   }
 
-  /** The 24 cube moves: 3 axes × (3 layers × 2 directions + 2 slides), with mobile axis tabs and legend. */
+  /** The 24 cube moves: 3 axes × (3 layers × 2 directions + 2 slides), with a legend. PCs show it in the other side's turn. */
   private opGrid(): HTMLElement {
     const C = t().controls;
     const lang = getLang();
     const wrap = div('op-wrap');
-    wrap.dataset['mobAxis'] = this.mobAxis;
-    this.opWrap = wrap;
-
-    const axTabs = div('mob-axis-tabs');
-    axTabs.setAttribute('role', 'tablist');
-    axTabs.setAttribute('aria-label', C.gridAria);
-    this.axisTabBtns = {};
-    for (const a of AXES) {
-      const tb = document.createElement('button');
-      tb.type = 'button';
-      tb.setAttribute('role', 'tab');
-      tb.className = `mob-axis-btn ax-${a.toLowerCase()}`;
-      tb.dataset['ax'] = a;
-      tb.setAttribute('aria-selected', String(this.mobAxis === a));
-      tb.innerHTML = `<span>${C.axis(a)}</span><i class="ax-dot" aria-hidden="true"></i>`;
-      tb.addEventListener('click', () => {
-        if (this.mobAxis === a) return;
-        this.mobAxis = a;
-        this.syncMobAxis();
-        this.emit({ type: 'axisSwitch', axis: a });
-      });
-      this.axisTabBtns[a] = tb;
-      axTabs.appendChild(tb);
-    }
-    wrap.appendChild(axTabs);
-
     const axesBox = div('op-axes');
     axesBox.setAttribute('role', 'group');
     axesBox.setAttribute('aria-label', C.gridAria);
@@ -193,7 +164,6 @@ export class Controls {
     for (const a of AXES) {
       const vertical = a === 'Y';
       const sec = div(`op-axis ${vertical ? 'op-axis-v' : 'op-axis-h'} ax-${a.toLowerCase()}`);
-      sec.dataset['ax'] = a;
 
       const bar = div('op-ax-bar');
       bar.appendChild(div('op-ax-title', C.axis(a)));
@@ -260,18 +230,7 @@ export class Controls {
     wrap.appendChild(axesBox);
     wrap.insertAdjacentHTML('beforeend', `<div class="op-legend">
       <span>${icon('rotCCW')}${icon('rotCW')}${C.legendRotate}</span><span><b>−</b><b>＋</b>${C.legendSlide}</span></div>`);
-    this.syncMobAxis();
     return wrap;
-  }
-
-  private syncMobAxis(): void {
-    if (this.opWrap) this.opWrap.dataset['mobAxis'] = this.mobAxis;
-    for (const a of AXES) {
-      const tb = this.axisTabBtns[a];
-      if (!tb) continue;
-      tb.setAttribute('aria-selected', String(this.mobAxis === a));
-      tb.classList.toggle('has-sel', this.selected?.axis === a);
-    }
   }
 
   private moveBtn(m: CubeMove): HTMLButtonElement {
@@ -389,11 +348,14 @@ export class Controls {
     const toggleBtn = el.querySelector<HTMLButtonElement>('.log-toggle');
     const ol = el.querySelector<HTMLElement>('ol');
     const toBottom = (): void => { if (ol) ol.scrollTop = ol.scrollHeight; };
+    this.showLog = open => {
+      this.logOpen = open;
+      logBox?.classList.toggle('is-open', open);
+      toggleBtn?.setAttribute('aria-expanded', String(open));
+      if (ol) ol.hidden = !open;
+    };
     toggleBtn?.addEventListener('click', () => {
-      this.logOpen = !this.logOpen;
-      logBox?.classList.toggle('is-open', this.logOpen);
-      toggleBtn.setAttribute('aria-expanded', String(this.logOpen));
-      if (ol) ol.hidden = !this.logOpen;
+      this.showLog(!this.logOpen);
       this.emit({ type: 'toggleLog', open: this.logOpen });
       if (this.logOpen) requestAnimationFrame(toBottom);
     });
@@ -432,9 +394,7 @@ export class Controls {
   // ── In-place updates ─────────────────────────────────────────────────────
   setSelected(m: CubeMove | null): void {
     this.selected = m;
-    if (m) this.mobAxis = m.axis;
     this.applySelected();
-    this.syncMobAxis();
   }
 
   /** Text under the grid: which move is previewed/selected and (optionally) its outcome. */
@@ -466,6 +426,9 @@ export class Controls {
     this.busy = b;
     this.applyBusy();
   }
+
+  /** 棋譜 closes by itself, without a sound. */
+  closeLog(): void { if (this.logOpen) this.showLog(false); }
 
   /** Update the tooltip of the Step ② cancel button to reflect which single step will be undone. */
   setCancelTip(tip: string): void {

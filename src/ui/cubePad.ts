@@ -5,12 +5,14 @@
  * - Slide  (`繰越`): Right-side connected folder tabs (`Y / X / Z`) + live 60fps camera-linked
  *   3-slice cube (hybrid end-slice tap + leapfrog & through-center arrow preview) + bottom 2 buttons.
  * Bottom operation buttons share consistent placement and axis-tinted colour semantics across both modes.
+ * On phones (`compact`) the layers are also keys beside the cube; where the parts go is in styles/phone-play.css.
  */
 import type { Axis, CubeMove, GameState, Layer, Mark, Player } from '../core/types';
 import { fromIndex } from '../core/board';
 import { AXIS_INDEX, movesEqual } from '../core/cube';
+import { layerHint } from '../core/notation';
 import type { CameraBasis, LayerPick, Scene3D } from './scene3d';
-import { t } from './i18n';
+import { getLang, t } from './i18n';
 
 type RotateMove = Extract<CubeMove, { kind: 'rotate' }>;
 type SlideMove = Extract<CubeMove, { kind: 'slide' }>;
@@ -82,6 +84,30 @@ function shadeClassOf(n: [number, number, number], b: CameraBasis): 'f-top' | 'f
   return 'f-right';
 }
 
+/** How the pad draws its cube. On phones it has less room, so it fills its picture, with the layers further apart. */
+interface PadCube { w: number; h: number; gap: number; expand: number; fill: number }
+const PAD_CUBE: Readonly<Record<'rotate' | 'slide', { wide: PadCube; compact: PadCube }>> = {
+  rotate: { wide: { w: 192, h: 154, gap: 0.26, expand: 0.22, fill: 1 }, compact: { w: 138, h: 150, gap: 0.34, expand: 0.2, fill: 1.26 } },
+  slide: { wide: { w: 192, h: 154, gap: 0.27, expand: 0.19, fill: 1 }, compact: { w: 138, h: 150, gap: 0.3, expand: 0.17, fill: 1.09 } },
+};
+/** The middle of the cube in its picture, and the length of one cell, both in the picture's units. */
+const cubePlace = (w: number, h: number, fill: number): { cx: number; cy: number; sc: number } =>
+  ({ cx: w / 2, cy: h * 0.51, sc: Math.min(w, h) * 0.212 * fill });
+
+/**
+ * The layer nearest to a point of the picture (x, y: from the middle of the cube, y down), also beside the cube.
+ * Seen along the axis the layers lie behind one another; then it is the one in front.
+ */
+export function nearestLayer(axis: Axis, b: CameraBasis, x: number, y: number, sc: number, gap: number): Layer {
+  const ax = axis === 'X' ? b.rx : axis === 'Y' ? b.ry : b.rz;
+  const ay = -(axis === 'X' ? b.ux : axis === 'Y' ? b.uy : b.uz);
+  const long = ax * ax + ay * ay;
+  if (long < 0.04) return (axis === 'X' ? b.fx : axis === 'Y' ? b.fy : b.fz) >= 0 ? 2 : 0;
+  const step = (2 + gap * 2) / 3;
+  const first = -1 - gap + (step - gap) / 2; // the middle of layer 1, in cells from the middle of the cube
+  return Math.max(0, Math.min(2, Math.round(((x * ax + y * ay) / (long * sc) - first) / step))) as Layer;
+}
+
 interface LiveCubeOpts {
   axis: Axis;
   basis: CameraBasis;
@@ -100,6 +126,7 @@ interface LiveCubeOpts {
   leapDir?: 'forward' | 'backward' | null;
   endPickupMode?: boolean;
   svgClass?: string;
+  fill?: number;
 }
 
 function buildLiveCubeSvg(opts: LiveCubeOpts): string {
@@ -108,10 +135,11 @@ function buildLiveCubeSvg(opts: LiveCubeOpts): string {
     w = 192, h = 156, gap = 0.26, expand = 0.21,
     showGrid3x3 = true, showSubtlePieces = true, axisThumb = false,
     twistLayer = null, twistAngle = 0,
-    leapDir = null, endPickupMode = false, svgClass = 'cp-live-svg',
+    leapDir = null, endPickupMode = false, svgClass = 'cp-live-svg', fill = 1,
   } = opts;
-  const cx = w / 2, cy = h * (leapDir ? 0.54 : 0.51);
-  const sc = Math.min(w, h) * (axisThumb ? 0.275 : leapDir ? 0.198 : 0.212);
+  const place = cubePlace(w, h, fill);
+  const cx = place.cx, cy = leapDir ? h * 0.54 : place.cy;
+  const sc = axisThumb || leapDir ? Math.min(w, h) * (axisThumb ? 0.275 : 0.198) * fill : place.sc;
 
   const proj = (x: number, y: number, z: number): [number, number] => project3D(x, y, z, basis, cx, cy, sc);
   const seg = (a: [number, number, number], b: [number, number, number]): string => {
@@ -471,6 +499,8 @@ export interface CubePadCtx {
   mode: 'rotate' | 'slide';
   openAxis: Axis | null;
   selectedSlice: LayerPick | null;
+  /** Phones: a smaller pad, with its layers as keys beside the cube. */
+  compact: boolean;
   onMode: (m: 'rotate' | 'slide') => void;
   onOpenAxis: (ax: Axis) => void;
   onSelectSlice: (lp: LayerPick | null) => void;
@@ -483,6 +513,30 @@ export interface CubePadCtx {
 
 export interface CubePadHandle {
   updateCamera?: (basis: CameraBasis) => void;
+}
+
+/** Phones: the layers of the axis as keys beside the cube, 3 at the top. `tip`: what a key does (null: it can't be used). */
+function layerKeys(ax: Axis, on: Layer | null, tip: (l: Layer) => string | null, pick: (l: Layer) => void): HTMLElement {
+  const box = document.createElement('div');
+  box.className = 'cp-keys';
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-label', t().controls.axis(ax));
+  for (const l of [2, 1, 0] as const) {
+    const b = document.createElement('button');
+    const text = tip(l);
+    b.type = 'button';
+    b.className = `cp-key${on === l ? ' on' : ''}`;
+    b.textContent = `${ax}${l + 1}`;
+    b.disabled = text === null;
+    if (text !== null) {
+      b.title = text;
+      b.setAttribute('aria-label', text);
+    }
+    b.setAttribute('aria-pressed', String(on === l));
+    b.addEventListener('click', () => pick(l));
+    box.appendChild(b);
+  }
+  return box;
 }
 
 export function renderCubePad(host: HTMLElement, ctx: CubePadCtx): CubePadHandle {
@@ -513,6 +567,8 @@ export function renderCubePad(host: HTMLElement, ctx: CubePadCtx): CubePadHandle
       ?? (ctx.mode === 'slide' && ctx.selected?.kind === 'slide' ? ctx.selected.axis
         : ctx.selectedSlice ? ctx.selectedSlice.axis
         : 'Y');
+
+  const cube = PAD_CUBE[ctx.mode][ctx.compact ? 'compact' : 'wide'];
 
   const makeMoveBtn = (m: CubeMove, inner: string, extraClass = ''): HTMLButtonElement => {
     const b = document.createElement('button');
@@ -625,12 +681,30 @@ export function renderCubePad(host: HTMLElement, ctx: CubePadCtx): CubePadHandle
       svgBox.innerHTML = buildLiveCubeSvg({
         axis: ax, basis: b, board: ctx.gs.board,
         selectedSlice: ctx.selectedSlice, selectedMove: ctx.selected,
-        w: 192, h: 154, gap: 0.26, expand: 0.22,
+        ...cube,
         twistLayer: liveLv, twistAngle: liveAng, svgClass: 'cp-live-svg',
       });
     };
     renderCube(curBasis);
     camUpdaters.push(renderCube);
+
+    /** A layer that is on already is let go. */
+    const pickLayer = (layer: Layer): void => ctx.onSelectSlice(selLayer === layer ? null : { axis: ax, layer });
+    if (ctx.compact) {
+      main.prepend(layerKeys(ax, selLayer, l => C.cellTip(ax, l + 1, layerHint(ax, l, getLang())), l => { if (!ctx.busy) pickLayer(l); }));
+    }
+    /** The layer under a finger, or on phones the nearest one beside the cube. */
+    const layerAt = (e: PointerEvent): Layer | null => {
+      const slice = (e.target as Element | null)?.closest<SVGElement>('[data-slice]');
+      if (slice) return Number((slice.dataset['slice'] ?? 'Y:1').split(':')[1]) as Layer;
+      const svg = ctx.compact ? svgBox.querySelector('svg')?.getBoundingClientRect() : undefined;
+      if (!svg) return null;
+      const k = Math.min(svg.width / cube.w, svg.height / cube.h); // the picture's scale; it is in the middle of its box
+      const { cx, cy, sc } = cubePlace(cube.w, cube.h, cube.fill);
+      const x = (e.clientX - svg.x - svg.width / 2) / k + cube.w / 2 - cx;
+      const y = (e.clientY - svg.y - svg.height / 2) / k + cube.h / 2 - cy;
+      return nearestLayer(ax, curBasis, x, y, sc, cube.gap);
+    };
 
     // (keyboard layers: a 'keydown' listener on svgBox goes here, calling ctx.onSelectSlice)
     // Event-delegated hover + click + live drag-to-rotate
@@ -648,15 +722,14 @@ export function renderCubePad(host: HTMLElement, ctx: CubePadCtx): CubePadHandle
     svgBox.addEventListener('pointerleave', () => {
       if (lastHoverKey) { lastHoverKey = ''; ctx.onHoverLayer(null); }
     });
+    let held = false; // one finger at a time
     svgBox.addEventListener('pointerdown', e => {
-      if (ctx.busy) return;
-      const slice = (e.target as Element | null)?.closest<SVGElement>('[data-slice]');
-      if (!slice) return;
-      const [, lvStr] = (slice.dataset['slice'] ?? 'Y:1').split(':');
-      const lv = Number(lvStr) as Layer;
-      const lp: LayerPick = { axis: ax, layer: lv };
+      if (ctx.busy || held) return;
+      const lv = layerAt(e);
+      if (lv === null) return;
       e.preventDefault();
       try { svgBox.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      held = true;
       ctx.onLayerDrag(true);
       const x0 = e.clientX;
       let dragged = false;
@@ -664,6 +737,7 @@ export function renderCubePad(host: HTMLElement, ctx: CubePadCtx): CubePadHandle
       const mPos: RotateMove = { kind: 'rotate', axis: ax, layer: lv, dir: 'CCW' };
       const mNeg: RotateMove = { kind: 'rotate', axis: ax, layer: lv, dir: 'CW' };
       const onMove = (ev: PointerEvent): void => {
+        if (ev.pointerId !== e.pointerId) return;
         const dx = ev.clientX - x0;
         if (!dragged && Math.abs(dx) > 8) dragged = true;
         if (!dragged) return;
@@ -673,18 +747,20 @@ export function renderCubePad(host: HTMLElement, ctx: CubePadCtx): CubePadHandle
         liveAng = lastFrac * (Math.PI / 2);
         renderCube(curBasis);
       };
-      const onUp = (): void => {
+      const onUp = (ev: PointerEvent): void => {
+        if (ev.pointerId !== e.pointerId) return;
         svgBox.removeEventListener('pointermove', onMove);
         svgBox.removeEventListener('pointerup', onUp);
         svgBox.removeEventListener('pointercancel', onUp);
+        held = false;
         ctx.onLayerDrag(false);
         ctx.scene.setDragPreview(null, 0);
         liveLv = null;
         liveAng = 0;
         renderCube(curBasis);
+        if (ev.type === 'pointercancel') return; // the system took the finger away (a call, a gesture): nothing is chosen
         if (!dragged) {
-          const same = !!ctx.selectedSlice && ctx.selectedSlice.axis === lp.axis && ctx.selectedSlice.layer === lp.layer;
-          ctx.onSelectSlice(same ? null : lp);
+          pickLayer(lv);
         } else if (Math.abs(lastFrac) >= 0.25) {
           ctx.onSelectMove(lastFrac >= 0 ? mPos : mNeg);
         }
@@ -749,12 +825,19 @@ export function renderCubePad(host: HTMLElement, ctx: CubePadCtx): CubePadHandle
   const renderCube = (b: CameraBasis): void => {
     svgBox.innerHTML = buildLiveCubeSvg({
       axis: ax, basis: b, board: ctx.gs.board, selectedSlice: null, selectedMove: ctx.selected,
-      w: 192, h: 154, gap: 0.27, expand: 0.19,
+      ...cube,
       leapDir: previewDir, endPickupMode: true, svgClass: 'cp-live-svg',
     });
   };
   renderCube(curBasis);
   camUpdaters.push(renderCube);
+
+  if (ctx.compact) {
+    const dirOf = (l: Layer): SlideMove['dir'] | null => (l === 0 ? 'forward' : l === 2 ? 'backward' : null);
+    main.prepend(layerKeys(ax, curSlideDir === null ? null : curSlideDir === 'forward' ? 0 : 2,
+      l => (dirOf(l) ? C.endToBackTip(`${ax}${l + 1}`) : null),
+      l => { const dir = dirOf(l); if (dir && !ctx.busy) ctx.onSelectMove({ kind: 'slide', axis: ax, dir }); }));
+  }
 
   // Hybrid direct end-slice hover & tap
   let lastEndKey = '';
