@@ -183,7 +183,12 @@ export function chooseAxis(ax: Axis): void {
   refresh();
 }
 
+/** A layer. If a rotation of another layer on its axis is already chosen, the same turn of this layer takes its place. */
 export function chooseSlice(lp: LayerPick | null): void {
+  if (lp && selectedMove?.kind === 'rotate' && selectedMove.axis === lp.axis && selectedMove.layer !== lp.layer) {
+    chooseMove({ ...selectedMove, layer: lp.layer });
+    return;
+  }
   sound.click();
   setPadSelectedSlice(lp);
   if (lp) setPadOpenAxis(lp.axis);
