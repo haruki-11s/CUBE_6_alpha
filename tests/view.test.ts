@@ -12,7 +12,7 @@ import { changeSetting } from '../src/ui/settings';
 import { PLAYER_COLORS } from '../src/ui/theme';
 import { clockOff, resetPlayTime } from '../src/ui/play/clock';
 import {
-  endReview, markBusy, putGame, reopenGame, resetChoice, setCpuActing, setHoverMove, setMatch, setPadSelectedSlice, setPeekLast,
+  canDirectOperate, endReview, isPickable, markBusy, putGame, reopenGame, resetChoice, setCpuActing, setHoverMove, setMatch, setPadSelectedSlice, setPeekLast,
   setReviewing, setReviewUntil, setSelectedMove, stopGame, type GameMatch,
 } from '../src/ui/play/session';
 import {
@@ -113,6 +113,18 @@ describe('the board', () => {
     expect(boardView()).toMatchObject({ targets: [], oppTurn: true });
     show(ended('mate', 'O'), local);
     expect(boardView()).toMatchObject({ targets: [], over: true });
+  });
+
+  it('the CPU\'s turn is closed to you from its first moment, before it starts to think', () => {
+    show(initialGameState(), cpu('X'));
+    expect(boardView()).toMatchObject({ targets: [], oppTurn: true });
+    expect(isPickable(13)).toBe(false);
+    expect([statusView().thinking, pillView()?.kind, helpView({ 1: false, 2: false })]).toEqual([true, 'opp', null]);
+    step2('mate', 'X', cpu('O'));
+    expect([canDirectOperate(), phoneStep2(), panelView().cpu?.acting]).toEqual([false, false, true]);
+    // and it is over once its cube move turns: you are next
+    markBusy(true);
+    expect([boardView().oppTurn, panelView().cpu?.acting]).toEqual([false, false]);
   });
 
   it('with all pieces placed: your own pieces, then the empty cells for the piece picked up', () => {

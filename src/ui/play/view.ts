@@ -140,7 +140,7 @@ export function panelView(): Omit<ControlsView, 'customOpBody'> {
     reviewing,
     nextLevel: nextLevelOf() !== null,
     names: { O: nameOf('O'), X: nameOf('X') },
-    cpu: match.mode === 'cpu' ? { side: other(match.human), label: levelLabel(match.level), acting: cpuActing }
+    cpu: match.mode === 'cpu' ? { side: other(match.human), label: levelLabel(match.level), acting: oppActing() }
       : match.mode === 'online' ? { side: other(match.found.me), label: match.found.opponent, acting: oppActing(), online: true }
       : null,
     reviewLeft: reviewing && match.mode === 'online' && reviewUntil ? reviewLeftText() : null,

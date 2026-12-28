@@ -196,8 +196,11 @@ export function nameOf(p: Player): string {
   return p === 'O' ? 'PLAYER 1' : 'PLAYER 2';
 }
 
-/** The other side has the move: the CPU's turn, or an online opponent's (thinking, or its move being shown). */
-export function oppActing(): boolean { return cpuActing || (match.mode === 'online' && isOppTurn()); }
+/**
+ * The other side has the move: the CPU's turn, or an online opponent's (thinking, or its move being shown).
+ * The CPU's begins as soon as it is to move, a moment before it starts to think: you could play for it otherwise.
+ */
+export function oppActing(): boolean { return cpuActing || (isOppTurn() && (match.mode === 'online' || !busy)); }
 
 /** Human input is blocked during animations and while the other side plays its turn. */
 export function locked(): boolean { return busy || oppActing(); }
