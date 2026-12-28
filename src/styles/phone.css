@@ -15,9 +15,12 @@
   .title-ui { min-height: 100vh; min-height: 100dvh; align-items: center; padding: 72px 1.25rem 3.2rem; gap: 2rem; }
   .logo-wrap { text-align: center; }
   .menu-back { align-self: center; }
-  .settings { grid-template-columns: 1fr; grid-template-areas: "sound" "disp" "rules"; }
+  .settings { grid-template-columns: minmax(0, 1fr); grid-template-areas: "sound" "disp" "rules"; }
   .settings.has-online { grid-template-areas: "sound" "disp" "rules" "online"; }
   .settings .row.auto-scroll { display: none; } /* 「確定」 is always in sight */
+  .settings .row { min-height: 44px; }
+  .settings .row:not(.docs-row) > span { flex: 1; min-width: 0; } /* a long text wraps, and what is pressed stays inside */
+  .settings .row > :not(span) { flex: none; }
   .code-big { font-size: 1.8rem; }
   .code-show { flex-direction: column; gap: 8px; }
   .vs { gap: 6px; }
@@ -46,6 +49,13 @@
   .title.has-ad .title-ui { padding-bottom: 132px; }
   .title.has-ad .title-foot { bottom: 80px; }
   .result-modal .ad-result { width: calc(100% + 24px); margin-inline: -12px; }
+}
+
+/* Narrow phones (320px): a row of choices gets a line of its own under its name */
+@media (max-width: 350px) {
+  .settings .row:has(.seg) { flex-wrap: wrap; gap: .35rem; }
+  .settings .row:has(.seg) > span { flex-basis: 100%; }
+  .settings .row:has(.seg) > .seg { margin-left: auto; }
 }
 
 /* Low phones: the title with 「全画面で遊ぶ」 under the menu still fits without scrolling */

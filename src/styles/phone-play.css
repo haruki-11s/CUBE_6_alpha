@@ -291,3 +291,54 @@
   .topbar:has([data-act="full"]) .hud-ply { margin-left: .1rem; }
 }
 @media (max-width: 359px) { .top-actions [data-act="full"] { display: none; } } /* it is on the title and in the settings, too */
+
+/* In English the first row of the map has no room for its title beside 「直前」 and 「棋譜」, and Confirm needs some of Undo's */
+@media (max-width: 480px) { .game[data-map="dock"] .sch-title:lang(en) { display: none; } }
+@media (min-width: 360px) and (max-width: 400px) {
+  .confirm-row:lang(en) { grid-template-columns: 67px minmax(0, 1fr); }
+  .confirm-row .btn.big:lang(en) { gap: .4em; font-size: .9rem; }
+}
+
+/* … and its longest forecasts take three lines, for which the rows around them close up */
+@media (max-width: 440px) {
+  .game:is([data-dock="ops"], [data-dock="review"]) .controls-panel:lang(en) { --dock-gap: 4px; --dock-btn: 44px; }
+  .outcome:lang(en) { padding-block: .08rem; line-height: 1.2; }
+}
+
+/* Narrow phones (320px), above all for the longer English texts */
+@media (max-width: 359px) {
+  .game { --dock-row: 168px; }
+  .hud-main { font-size: .84rem; letter-spacing: .02em; }
+  .hud-main .think-dots { display: none; } /* the dock has them */
+  .hud-sub { font-size: .62rem; }
+  .hud-sub .st { padding: 0 .26rem; }
+  .hud-ply { margin-left: .1rem; }
+  .hud-side { gap: 4px; padding-inline: 4px 5px; }
+  .hud-side.x { padding-inline: 5px 4px; }
+  .hud-chip { width: 24px; height: 24px; font-size: .82rem; }
+  .hud-hand { gap: 0 3px; }
+  .dots { gap: 1.5px; }
+  .dots i { width: 5px; height: 5px; }
+  .hud-clock { min-width: 45px; font-size: .84rem; }
+  .game[data-map="dock"] .sch-title { display: none; }
+  .sch-legend { margin-left: -6px; } /* the gap after the title goes, too: 「直前」 and a long 「棋譜」 need it */
+  .log-toggle { padding-inline: 9px; }
+  .last-pill { padding-inline: 8px 5px; }
+  .dock-note b:lang(en) { font-size: .74rem; }
+  .start-inner { padding: 0; }
+  .start-go { font-size: 1.9rem; }
+  .fwin-tabs { gap: 3px; }
+  .controls-panel .fwin .fwin-tab { gap: 2px; padding-inline: 2px; }
+  .fwin-tab .cp-ax-thumb-svg { width: 24px; }
+  .fwin-tab.on .cp-ax-thumb-svg { width: 28px; }
+  .cp-seg-btn { gap: 4px; font-size: .78rem; }
+  .fwin-act-btn .cp-turn-svg { width: 48px; }
+  .cp-leap-ico { width: 34px; }
+  .fwin.pos-right .cp-sl-code { font-size: .7rem; }
+  .outcome { padding-inline: .38rem; font-size: .65rem; }
+  .confirm-row { grid-template-columns: 60px minmax(0, 1fr); gap: 5px; }
+  .confirm-row .btn.big { font-size: .86rem; }
+  .confirm-row .btn.big:lang(en) { font-size: .82rem; }
+  .confirm-row [data-act="cancel"] { font-size: .76rem; }
+  .misjudge .btn, .result-card .col-btns .btn { font-size: .8rem; }
+}
