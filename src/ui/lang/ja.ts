@@ -177,6 +177,13 @@ const ja = {
     start: '対戦開始',
   },
 
+  full: {
+    on: '全画面',
+    off: '全画面をやめる',
+    play: '全画面で遊ぶ',
+    row: '全画面表示',
+    rowSub: 'URLバーなどを隠して広く表示',
+  },
   game: {
     toTitleTip: 'タイトルへ',
     symbolsTip: '刻印表示：球に ○× を表示 (X)',

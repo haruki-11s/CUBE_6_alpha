@@ -96,8 +96,9 @@ describe('i18n', () => {
     // (a secret: until Lv.5 is beaten, the empty place next to it and the six-part bar are the only hints)
     for (const d of Object.values(dicts)) {
       const told = texts(d).filter(([, text]) => /Lv\.?\s*6|隠し|解放|hidden level|unlock/i.test(text));
-      expect(told.map(([path]) => path)).toEqual(['result.unlockTitle']);
+      expect(told.map(([path]) => path).filter(path => path !== 'full.rowSub')).toEqual(['result.unlockTitle']);
     }
+    expect(dicts.ja.full.rowSub).toBe('URLバーなどを隠して広く表示'); // (what is hidden there is the address bar)
     expect(dicts.ja.rules.cpuText).toContain('Lv.1〜Lv.5 の5段階');
     expect(dicts.en.rules.cpuText).toContain('5 CPU levels (Lv.1–Lv.5)');
   });

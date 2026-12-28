@@ -9,8 +9,8 @@
   .title-vignette {
     background: linear-gradient(180deg, rgba(18, 22, 31, .76) 0%, rgba(18, 22, 31, .34) 30%, rgba(18, 22, 31, .88) 62%, #131720 100%);
   }
-  .title-corner { top: 12px; right: 12px; }
-  .title-lang { top: 12px; left: 12px; }
+  .title-corner { top: calc(12px + env(safe-area-inset-top, 0px)); right: 12px; }
+  .title-lang { top: calc(12px + env(safe-area-inset-top, 0px)); left: 12px; }
   .title-foot { left: 0; right: 0; text-align: center; bottom: 14px; }
   .title-ui { min-height: 100vh; min-height: 100dvh; align-items: center; padding: 72px 1.25rem 3.2rem; gap: 2rem; }
   .logo-wrap { text-align: center; }
@@ -46,6 +46,14 @@
   .title.has-ad .title-ui { padding-bottom: 132px; }
   .title.has-ad .title-foot { bottom: 80px; }
   .result-modal .ad-result { width: calc(100% + 24px); margin-inline: -12px; }
+}
+
+/* Low phones: the title with 「全画面で遊ぶ」 under the menu still fits without scrolling */
+@media (max-width: 760px) and (min-height: 500px) and (max-height: 620px) {
+  .title-ui:has(.wide-link) { padding-top: 62px; padding-bottom: 2.4rem; gap: 1.15rem; }
+  .title-ui:has(.wide-link) .menu { gap: .5rem; }
+  .title-ui:has(.wide-link) .menu-btn { padding-block: .74rem; }
+  .title-ui .wide-link { margin-top: -.5rem; }
 }
 
 /* Phones and small tablets: 「秒読み 30」 on two lines, so that the name and the pieces left keep their room */

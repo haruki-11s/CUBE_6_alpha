@@ -9,6 +9,7 @@ import { isModalOpen } from './modal';
 import { icon, type IconName } from './icons';
 import { getLang, isLang, LANGS, setLang, t, type Lang } from './i18n';
 import { adSlot, adsOn, fillAds } from './ads';
+import { canGoFull, wireFull } from './fullscreen';
 import { APP_VERSION, PLAYER_COLORS, other } from './theme';
 import { levelLabel } from './cpuProfile';
 import { online } from './online';
@@ -79,10 +80,12 @@ function mountTitleUI(settled: boolean): void {
         <p class="subtitle">${T.subtitle}</p>
       </div>
       <nav class="menu" aria-label="${T.modesAria}"></nav>
+      ${canGoFull() ? '<button type="button" class="wide-link" data-act="full"></button>' : ''}
     </div>
     <footer class="title-foot" data-title-ui>${T.foot(APP_VERSION)}</footer>
     ${adSlot('title', undefined, 'data-title-ui')}`);
   renderTitleMenu(settled);
+  wireFull(host);
   if (ads) fillAds(host);
 
   host.querySelector('.title-corner [data-act="settings"]')?.addEventListener('click', () => showSettings());

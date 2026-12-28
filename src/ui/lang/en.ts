@@ -172,6 +172,13 @@ const en: Messages = {
     start: 'Start',
   },
 
+  full: {
+    on: 'Full screen',
+    off: 'Exit full screen',
+    play: 'Play in full screen',
+    row: 'Full screen',
+    rowSub: 'Hides the address bar',
+  },
   game: {
     toTitleTip: 'Back to title',
     symbolsTip: 'Symbols: show ○× on the pieces (X)',

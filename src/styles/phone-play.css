@@ -281,3 +281,13 @@
   .b-main { font-size: .94rem; }
   .b-sub { padding-left: .5rem; font-size: .72rem; }
 }
+
+/* With the full-screen button (Android, iPad) the state has less room beside the four buttons */
+@media (max-width: 400px) { .topbar:has([data-act="full"]) .think-dots { display: none; } } /* the dock has them */
+@media (max-width: 380px) {
+  .topbar:has([data-act="full"]) .hud-main { font-size: .84rem; letter-spacing: .02em; }
+  .topbar:has([data-act="full"]) .hud-sub { font-size: .62rem; }
+  .topbar:has([data-act="full"]) .hud-sub .st { padding: 0 .26rem; }
+  .topbar:has([data-act="full"]) .hud-ply { margin-left: .1rem; }
+}
+@media (max-width: 359px) { .top-actions [data-act="full"] { display: none; } } /* it is on the title and in the settings, too */

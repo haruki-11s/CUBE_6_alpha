@@ -10,6 +10,7 @@ import { icon } from '../icons';
 import { isModalOpen } from '../modal';
 import { t } from '../i18n';
 import { adSlot, adsOn, fillAds } from '../ads';
+import { canGoFull, wireFull } from '../fullscreen';
 import { thinkDots } from '../parts';
 import { PLAYER_COLORS } from '../theme';
 import { clockFaces, clockOff, gameClock, resetClocks, tcPause } from './clock';
@@ -77,6 +78,7 @@ export function renderGame(holdForIntro = false): boolean {
           <div class="hud-side x" data-side="X"></div>
         </div>
         <div class="top-actions">
+          ${canGoFull() ? '<button type="button" class="icon-btn" data-act="full"></button>' : ''}
           <button type="button" class="icon-btn" data-act="symbols" title="${G.symbolsTip}">${icon('symbols')}</button>
           <button type="button" class="icon-btn" data-act="sound" title="${G.soundTip}"></button>
           <button type="button" class="icon-btn" data-act="settings" title="${G.settingsTip}">${icon('settings')}</button>
@@ -187,6 +189,7 @@ export function renderGame(holdForIntro = false): boolean {
   // shown while the final board is being checked (.game.reviewing)
   el.querySelector('[data-act="back-result"]')?.addEventListener('click', () => showResult(true));
   wireLayout(el);
+  wireFull(el);
 
   applySettings();
   refresh();

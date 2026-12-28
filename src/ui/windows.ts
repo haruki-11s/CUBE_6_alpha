@@ -8,6 +8,7 @@ import { openModal } from './modal';
 import { icon } from './icons';
 import { rulesHTML } from './rules';
 import { getLang, t } from './i18n';
+import { canGoFull, wireFull } from './fullscreen';
 import { choiceButtons, levelMeter, onChoice } from './parts';
 import { HIDDEN_LEVEL, levelLabel, loadProgress, openLevels, resetRecords } from './cpuProfile';
 import { online } from './online';
@@ -227,6 +228,7 @@ export function showSettings(note?: string): void {
     </section>
     <section class="set-card disp">
       <h3>${icon('eye')}${S.display}</h3>
+      ${canGoFull() ? `<label class="row"><span>${t().full.row}<small>${t().full.rowSub}</small></span><input type="checkbox" class="switch" data-act="full"></label>` : ''}
       <div class="row"><span>${S.anim}</span>${seg<AnimSpeed>('animSpeed', [['slow', S.slow], ['normal', S.normal], ['fast', S.fast]], settings.animSpeed)}</div>
       <label class="row"><span>${S.symbols}<small>${S.symbolsSub}</small></span><input type="checkbox" class="switch" data-k="showSymbols" ${settings.showSymbols ? 'checked' : ''}></label>
       <label class="row"><span>${S.hints}<small>${S.hintsSub}</small></span><input type="checkbox" class="switch" data-k="showHints" ${settings.showHints ? 'checked' : ''}></label>
@@ -244,7 +246,8 @@ export function showSettings(note?: string): void {
     </section>
     ${net ? onlineSettingsHTML() : ''}`;
 
-  body.querySelectorAll<HTMLInputElement>('input.switch').forEach(inp => {
+  wireFull(body);
+  body.querySelectorAll<HTMLInputElement>('input.switch[data-k]').forEach(inp => {
     inp.addEventListener('change', () => {
       const k = inp.dataset['k'] as 'sound' | 'showSymbols' | 'showHints' | 'showStep1Help' | 'showStep2Help' | 'autoScroll' | 'explode';
       if (k === 'sound' && !inp.checked) {
