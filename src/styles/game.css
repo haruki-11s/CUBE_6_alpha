@@ -99,7 +99,7 @@
 .schematic-panel { grid-area: sch; border-right: 1px solid var(--line); background: rgba(21, 26, 36, .74); }
 .controls-panel { grid-area: ctl; border-left: 1px solid var(--line); background: rgba(21, 26, 36, .74); display: flex; flex-direction: column; gap: 10px; }
 .stage { grid-area: stage; position: relative; min-height: 0; overflow: hidden; }
-.mob-tabs, .pc-mini-slot, .sch-zoom-btn { display: none; }
+.pc-mini-slot, .sch-zoom-btn, .view-btn, .dock-bg, .dock-note { display: none; }
 .stage-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; cursor: grab; }
 .stage-canvas.dragging { cursor: grabbing !important; }
 .game.busy .stage-canvas { cursor: progress; }

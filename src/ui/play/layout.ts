@@ -1,55 +1,52 @@
 /*
- * Where the play screen has its things, and what is in view at a time: the tabs on phones, the small and the enlarged
- * board map on PCs, the height of the top bar, scrolling to 「確定」. What they show comes from view.ts.
+ * Where the play screen has its things, and what is in view at a time: the dock under the board on phones, the small and
+ * the enlarged board map, the height of the top bar, scrolling to 「確定」 on PCs. What they show comes from view.ts.
  */
+import { describeCubeMove } from '../cubePad';
+import { t } from '../i18n';
+import { thinkDots } from '../parts';
 import { sound } from '../sound';
 import { settings } from '../settings';
 import { Scene3D } from '../scene3d';
-import { ui } from './screen';
-import { gs, phase, reviewing } from './session';
-import { pcStep2, phoneStep2 } from './view';
+import { draw, ui } from './screen';
+import { busy, gs, reviewing } from './session';
+import { dockView, pcStep2, type DockView } from './view';
 
-/** The same border as in the stylesheets: phone.css up to 760 px, pc.css from 761 px. */
-const isPhone = (): boolean => window.matchMedia('(max-width: 760px)').matches;
-const isPc = (): boolean => window.matchMedia('(min-width: 761px)').matches;
+/** The same border as in the stylesheets: phone.css and phone-play.css up to 760 px, pc.css from 761 px. */
+const PHONE = '(max-width: 760px)';
+export const isPhone = (): boolean => window.matchMedia(PHONE).matches;
+/** Watches that border (kept here, for a list that nobody holds may stop watching). */
+let phoneBorder: MediaQueryList | null = null;
 
-let mobTab: 'ctl' | 'sch' = 'ctl';
-let lastMobKey = '';
-let pcMapExpanded = false;
-let lastPcPhaseKey = '';
+/** The small board map (PCs: from step ② on; phones: beside the cube pad and after the end) is enlarged. */
+let mapExpanded = false;
+let lastPhaseKey = '';
+let lastNote = '';
 /** The turn (its gs.ply) in which 「確定」 was scrolled into view, at most once a turn. */
 let confirmShownPly = -1;
 
-/** A new game screen: the tabs and the board map start as they always do, and their buttons work. */
+/** A new game screen: everything starts as it always does, and the buttons that move things about work. */
 export function wireLayout(el: HTMLElement): void {
-  mobTab = 'ctl';
-  lastMobKey = '';
-  pcMapExpanded = false;
-  lastPcPhaseKey = '';
+  mapExpanded = false;
+  lastPhaseKey = '';
+  lastNote = '';
   confirmShownPly = -1;
-  el.querySelectorAll<HTMLButtonElement>('.mob-tabs [data-mob-tab]').forEach(b => {
-    b.addEventListener('click', () => {
-      const nextTab = b.dataset['mobTab'] as 'ctl' | 'sch';
-      if (mobTab === nextTab) return;
-      sound.click();
-      mobTab = nextTab;
-      syncMobileTabs();
-    });
-  });
+  // a phone that is turned gets the other layout, and with it the other cube pad
+  if (!phoneBorder) {
+    phoneBorder = window.matchMedia(PHONE);
+    phoneBorder.addEventListener('change', () => { if (ui && !busy) draw(); });
+  }
   const setExpanded = (exp: boolean): void => {
-    pcMapExpanded = exp;
-    el.dataset['pcMapExp'] = String(pcMapExpanded);
-    const zBtn = el.querySelector<HTMLButtonElement>('[data-sch-zoom]');
-    if (zBtn) zBtn.setAttribute('aria-expanded', String(pcMapExpanded));
+    mapExpanded = exp;
+    showExpanded(el);
   };
   // after a click the map's button lets go of the focus, so that Enter keeps meaning "confirm"
   const dropFocus = (e: MouseEvent): void => { if (e.detail > 0) (document.activeElement as HTMLElement | null)?.blur(); };
-  const schEl = el.querySelector<HTMLElement>('#schematic');
-  const isPcMiniStage = (): boolean => el.dataset['pcPhase'] === 'step2' && isPc();
-  // Clicking anywhere on the mini board map during Step 2 expands it smoothly
-  schEl?.addEventListener('click', e => {
-    if (!isPcMiniStage()) return;
-    if (!pcMapExpanded) {
+  const mapIsSmall = (): boolean => (isPhone() ? el.dataset['map'] === 'small' : el.dataset['pcPhase'] === 'step2');
+  // Clicking anywhere on the small board map expands it smoothly
+  el.querySelector<HTMLElement>('#schematic')?.addEventListener('click', e => {
+    if (!mapIsSmall()) return;
+    if (!mapExpanded) {
       e.stopPropagation();
       e.preventDefault();
       sound.click();
@@ -59,73 +56,93 @@ export function wireLayout(el: HTMLElement): void {
   }, true);
   el.querySelector<HTMLButtonElement>('[data-sch-zoom]')?.addEventListener('click', e => {
     e.stopPropagation();
-    if (!isPcMiniStage()) return;
+    if (!mapIsSmall()) return;
     sound.click();
-    setExpanded(!pcMapExpanded);
+    setExpanded(!mapExpanded);
     dropFocus(e);
   });
   el.querySelector<HTMLButtonElement>('[data-pc-mini-slot]')?.addEventListener('click', e => {
-    if (!pcMapExpanded) return;
+    if (!mapExpanded) return;
     sound.click();
     setExpanded(false);
     dropFocus(e);
   });
-}
-
-export function syncMobileTabs(phaseCheck = false): void {
-  if (!ui) return;
-  const isStep2 = phoneStep2();
-  const key = `${gs.ply}:${gs.status}:${phase}:${reviewing ? 1 : 0}`;
-  if (phaseCheck && key !== lastMobKey) {
-    lastMobKey = key;
-    if (isStep2) mobTab = 'ctl';
-    if (isPhone() && window.scrollY > 0) {
-      window.scrollTo({ top: 0, behavior: 'auto' });
-    }
-  }
-  ui.el.dataset['mobStep2'] = String(isStep2);
-  ui.el.dataset['mobTab'] = mobTab;
-  ui.el.querySelectorAll<HTMLButtonElement>('.mob-tabs [data-mob-tab]').forEach(b => {
-    b.setAttribute('aria-selected', String(b.dataset['mobTab'] === mobTab));
+  // phones: the buttons of the view stay behind 「視点」, for the board needs the room
+  const view = el.querySelector<HTMLButtonElement>('[data-act="view"]');
+  view?.addEventListener('click', () => {
+    sound.click();
+    const open = el.dataset['viewOpen'] !== 'true';
+    el.dataset['viewOpen'] = String(open);
+    view.setAttribute('aria-expanded', String(open));
   });
-  syncPcLayoutState(phaseCheck);
 }
 
-function syncPcLayoutState(phaseCheck = false): void {
+function showExpanded(el: HTMLElement): void {
+  el.dataset['pcMapExp'] = String(mapExpanded);
+  el.querySelector('[data-sch-zoom]')?.setAttribute('aria-expanded', String(mapExpanded));
+}
+
+/** With everything that is drawn anew: what is in view now, on PCs and on phones. */
+export function syncLayout(): void {
   if (!ui) return;
+  const { el } = ui;
   const isStep2 = pcStep2();
   const pcPhase = isStep2 ? 'step2' : 'step1';
   const key = `${gs.ply}:${gs.status}:${pcPhase}:${reviewing ? 1 : 0}`;
-  if (phaseCheck && key !== lastPcPhaseKey) {
-    lastPcPhaseKey = key;
-    if (pcMapExpanded) {
-      pcMapExpanded = false;
-    }
+  if (key !== lastPhaseKey) {
+    lastPhaseKey = key;
+    mapExpanded = false;
   }
-  if (!isStep2) pcMapExpanded = false;
-  ui.el.dataset['pcPhase'] = pcPhase;
-  ui.el.dataset['pcMapExp'] = String(pcMapExpanded);
-  const zBtn = ui.el.querySelector<HTMLButtonElement>('[data-sch-zoom]');
-  if (zBtn) zBtn.setAttribute('aria-expanded', String(pcMapExpanded));
+  el.dataset['pcPhase'] = pcPhase;
+  showExpanded(el);
+  syncDock();
 }
 
-/** Phones: the tab of the map says that it shows the board after the chosen cube move. */
-export function showTabBadge(on: boolean): void {
-  const badge = ui?.el.querySelector<HTMLElement>('.mob-tab-badge');
-  if (badge) badge.hidden = !on;
+/** Phones: what the dock holds, and the line about the other side in it. (While the cube turns, all this stays as it is.) */
+export function syncDock(): void {
+  if (!ui) return;
+  const { el } = ui;
+  const dock = dockView();
+  if (el.dataset['dock'] !== dock.state) {
+    el.dataset['dock'] = dock.state;
+    el.dataset['map'] = dock.state === 'map' || dock.note ? 'dock' : 'small';
+    if (isPhone()) ui.controls.closeLog(); // it lies over the board there
+  }
+  const note = noteHTML(dock), who = dock.note?.who ?? '';
+  if (note + who !== lastNote) {
+    lastNote = note + who;
+    const line = el.querySelector('#dock-note');
+    if (line) {
+      line.innerHTML = note;
+      const name = line.querySelector('.dn-who');
+      if (name) name.textContent = who;
+    }
+  }
+  // the chosen layer has its name on the board, for the cube pad is small there
+  ui.scene.setLabelsVisible(isPhone() && (dock.state === 'ops' || dock.state === 'opp2'));
+}
+
+/** Phones: while the other side's cube move turns, the map under the line about it goes on showing the board after it. */
+export const mapStays = (): boolean => busy && isPhone() && ui?.el.dataset['dock'] === 'opp2';
+
+/** (Who it is about is filled in as text.) */
+function noteHTML({ note }: DockView): string {
+  if (!note) return '';
+  return note.kind === 'thinking'
+    ? `<span class="cpu-orb sm" aria-hidden="true"></span><b>${note.text}</b>${thinkDots}<small class="dn-who"></small>`
+    : `<span class="dn-tag dn-who"></span><b class="ax-${note.move.axis.toLowerCase()}">${describeCubeMove(note.move)}</b><span class="sch-badge">${t().schematic.after}</span>`;
 }
 
 /**
- * After a cube move is chosen: scrolls to 「確定」 if it is out of sight (設定: 自動スクロール).
- * Only once a turn, so that choosing again never moves the panel under the player's finger.
+ * PCs: after a cube move is chosen, scrolls the panel to 「確定」 if it is out of sight (設定: 自動スクロール).
+ * Only once a turn, so that choosing again never moves the panel under the player's finger. (On phones it is always in sight.)
  */
 export function showConfirm(): void {
-  if (!ui || !settings.autoScroll || reviewing || confirmShownPly === gs.ply) return;
+  if (!ui || isPhone() || !settings.autoScroll || reviewing || confirmShownPly === gs.ply) return;
   const card = ui.el.querySelector<HTMLElement>('.confirm-card');
   const row = card?.querySelector('.confirm-row');
   const panel = ui.el.querySelector('#controls');
   if (!card || !row || !panel) return;
-  // the panel itself scrolls on PCs, the whole page on phones
   const bottom = Math.min(window.innerHeight, panel.getBoundingClientRect().bottom);
   if (row.getBoundingClientRect().bottom <= bottom) return;
   confirmShownPly = gs.ply;
@@ -134,8 +151,8 @@ export function showConfirm(): void {
 }
 
 /**
- * On phones the pinned board sits right under the top bar; on PCs the bar floats over the board,
- * so the axis compass starts below it. Either way the bar's height depends on what it holds.
+ * On phones the board sits right under the top bar; on PCs the bar floats over the board, so the axis compass
+ * starts below it. Either way the bar's height depends on what it holds.
  */
 export function watchTopBar(el: HTMLElement, stage: HTMLElement, scene: Scene3D): ResizeObserver {
   const topbar = el.querySelector('.topbar') as HTMLElement;

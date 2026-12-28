@@ -129,7 +129,7 @@ export function mapView(p: PreviewView): SchematicState {
   };
 }
 
-// ── The panel (beside the board on PCs, below it on phones) ────────────────
+// ── The panel (beside the board on PCs, in the dock below it on phones) ────
 /** All but the cube pad, which screen.ts draws in it. */
 export function panelView(): Omit<ControlsView, 'customOpBody'> {
   const checked = gs.status === 'playing' && inCheck(gs);
@@ -243,16 +243,20 @@ export function helpView(hidden: Readonly<Record<1 | 2, boolean>>): HelpView | n
   };
 }
 
+/** The other side is thinking (about its cube move from its step ② on), and who it is. */
+function thinkingText(): { text: string; who: string } {
+  const cube = phase === 'step2';
+  return match.mode === 'online'
+    ? { text: cube ? t().online.oppChoosing : t().online.oppThinking, who: match.found.opponent }
+    : { text: cube ? t().controls.cpuChoosing : t().controls.cpuThinking, who: match.mode === 'cpu' ? levelLabel(match.level) : '' };
+}
+
 /** Who is thinking, or the piece picked up to be moved. */
 export type PillView = { kind: 'opp'; text: string; who: string } | { kind: 'lifted'; cell: string };
 
 export function pillView(): PillView | null {
   if (gs.status !== 'playing' || phase === 'step2' || busy) return null;
-  if (oppActing()) {
-    return match.mode === 'online'
-      ? { kind: 'opp', text: t().online.oppThinking, who: match.found.opponent }
-      : { kind: 'opp', text: t().controls.cpuThinking, who: match.mode === 'cpu' ? levelLabel(match.level) : '' };
-  }
+  if (oppActing()) return { kind: 'opp', ...thinkingText() };
   return phase === 'step1-move-from' && selectedFrom !== null ? { kind: 'lifted', cell: cellName(selectedFrom) } : null;
 }
 
@@ -272,9 +276,29 @@ export function bannerView(): BannerView {
 }
 
 // ── What is in view at a time (layout.ts says where) ───────────────────────
-/** Phones: in your step ② (and while checking the board) the panel and the map share one place, with tabs. */
-export function phoneStep2(): boolean {
-  return (phase === 'step2' && gs.status === 'playing' && !oppActing()) || reviewing;
+/**
+ * Phones: what the dock under the board holds. It is one place of one size, so the board never moves.
+ * - map: the board map, in your step ①
+ * - ops: the cube pad with 「取消」 and 「確定」, in your step ②
+ * - opp1 / opp2: the map, while the other side thinks / once its cube move is chosen
+ * - review: the cube pad, while the board is checked after 詰み
+ * - over: the buttons after the end
+ */
+export type DockState = 'map' | 'ops' | 'opp1' | 'opp2' | 'review' | 'over';
+
+export interface DockView {
+  state: DockState;
+  /** The line over the map in the other side's turn: that it is thinking, or its cube move. */
+  note: { kind: 'thinking'; text: string; who: string } | { kind: 'move'; who: string; move: CubeMove } | null;
+}
+
+export function dockView(): DockView {
+  if (reviewing) return { state: 'review', note: null };
+  if (gs.status !== 'playing') return { state: 'over', note: null };
+  if (!oppActing() && !isOppTurn()) return { state: phase === 'step2' ? 'ops' : 'map', note: null };
+  return phase === 'step2' && selectedMove
+    ? { state: 'opp2', note: { kind: 'move', who: match.mode === 'online' ? t().online.opponent : t().controls.tagCpu, move: selectedMove } }
+    : { state: 'opp1', note: { kind: 'thinking', ...thinkingText() } };
 }
 
 /** PCs: from step ② on, and after the end, the map is small and the panel has its place. */

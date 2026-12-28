@@ -94,6 +94,7 @@ export class Controls {
   private selected: CubeMove | null = null;
   private busy = false;
   private logOpen = false;
+  private showLog: (open: boolean) => void = () => {};
   private cpuActing = false;
   private cpuSide: Player | null = null;
   /** The other side is a person playing online (not the CPU). */
@@ -389,11 +390,14 @@ export class Controls {
     const toggleBtn = el.querySelector<HTMLButtonElement>('.log-toggle');
     const ol = el.querySelector<HTMLElement>('ol');
     const toBottom = (): void => { if (ol) ol.scrollTop = ol.scrollHeight; };
+    this.showLog = open => {
+      this.logOpen = open;
+      logBox?.classList.toggle('is-open', open);
+      toggleBtn?.setAttribute('aria-expanded', String(open));
+      if (ol) ol.hidden = !open;
+    };
     toggleBtn?.addEventListener('click', () => {
-      this.logOpen = !this.logOpen;
-      logBox?.classList.toggle('is-open', this.logOpen);
-      toggleBtn.setAttribute('aria-expanded', String(this.logOpen));
-      if (ol) ol.hidden = !this.logOpen;
+      this.showLog(!this.logOpen);
       this.emit({ type: 'toggleLog', open: this.logOpen });
       if (this.logOpen) requestAnimationFrame(toBottom);
     });
@@ -466,6 +470,9 @@ export class Controls {
     this.busy = b;
     this.applyBusy();
   }
+
+  /** 棋譜 closes by itself, without a sound. */
+  closeLog(): void { if (this.logOpen) this.showLog(false); }
 
   /** Update the tooltip of the Step ② cancel button to reflect which single step will be undone. */
   setCancelTip(tip: string): void {

@@ -15,13 +15,13 @@ import { PLAYER_COLORS } from '../theme';
 import { clockFaces, clockOff, gameClock, resetClocks, tcPause } from './clock';
 import { refresh, tcTick } from './flow';
 import { closeHelp, renderStep1Help } from './help';
-import { showConfirm, showTabBadge, syncMobileTabs, watchTopBar, wireLayout } from './layout';
+import { isPhone, mapStays, showConfirm, syncDock, syncLayout, watchTopBar, wireLayout } from './layout';
 import { endCpu, readyCpu } from './opponent';
 import { closeResult, showResult } from './result';
 import { stopWaiting } from './room';
 import { persist } from './saved';
 import {
-  canDirectOperate, cpuActing, gs, hoverLayer, isPickable, locked, markBusy, match, oppActing, padMode, padOpenAxis,
+  busy, canDirectOperate, cpuActing, gs, hoverLayer, isPickable, locked, markBusy, match, oppActing, padMode, padOpenAxis,
   padSelectedSlice, resetChoice, selectedMove, setHoverLayer, setHoverMove, setPeekLast, winEntries,
 } from './session';
 import { chooseAxis, chooseMove, choosePadMode, chooseSlice, onCellClick, onControlEvent } from './turn';
@@ -97,7 +97,8 @@ export function renderGame(holdForIntro = false): boolean {
         <div class="start-splash" id="start-splash" aria-hidden="true"></div>
         <div class="turn-banner" id="banner" aria-hidden="true"></div>
         <div class="stage-step1-bar" id="stage-step1-bar" hidden></div>
-        <div class="stage-tools" role="toolbar" aria-label="${G.viewAria}">
+        <button type="button" class="view-btn" data-act="view" aria-expanded="false" aria-controls="stage-tools"><span>${G.viewAria}</span></button>
+        <div class="stage-tools" id="stage-tools" role="toolbar" aria-label="${G.viewAria}">
           <div class="seg-tools">
             <button type="button" class="tool-btn" data-view="iso" title="${G.viewIsoTip}">${G.viewIso}</button>
             <button type="button" class="tool-btn" data-view="front" title="${G.viewFrontTip}">${G.viewFront}</button>
@@ -112,10 +113,8 @@ export function renderGame(holdForIntro = false): boolean {
         </div>
         <div class="stage-help">${G.stageHelp}</div>
       </main>
-      <div class="mob-tabs" role="tablist" aria-label="${G.mobTabAria}">
-        <button type="button" role="tab" data-mob-tab="ctl" aria-selected="true">${G.mobTabOps}</button>
-        <button type="button" role="tab" data-mob-tab="sch" aria-selected="false">${G.mobTabMap}<span class="mob-tab-badge" hidden>${t().schematic.after}</span></button>
-      </div>
+      <div class="dock-bg" aria-hidden="true"></div>
+      <div class="dock-note" id="dock-note" role="status"></div>
       <aside class="side controls-panel" id="controls" aria-label="${G.controlsAria}"></aside>
       <div class="step1-help-layer" id="step1-help" hidden></div>
       ${net ? '<div class="net-cover" id="net-cover" hidden></div>' : ''}
@@ -248,14 +247,13 @@ export function draw(): void {
   scene.setLastMoved(v.lastMoved);
   scene.setSelected(v.lifted);
   scene.setTargets(v.targets, v.turn);
-  scene.setLabelsVisible(false);
   pointAt(null);
   if (!v.over) scene.clearWin();
   scene.setCheck(v.check);
   padCamUpdater = null;
   controls.render({ ...panelView(), customOpBody: !cpuActing && canDirect ? drawPad : undefined });
   controls.setBusy(locked());
-  syncMobileTabs(true);
+  syncLayout();
   updatePreview();
   updateHud();
   renderStep1Help();
@@ -274,6 +272,7 @@ function drawPad(host: HTMLElement): void {
     mode: padMode,
     openAxis: padOpenAxis,
     selectedSlice: padSelectedSlice,
+    compact: isPhone(),
     onMode: choosePadMode,
     onOpenAxis: chooseAxis,
     onSelectSlice: chooseSlice,
@@ -292,12 +291,12 @@ export function updatePreview(): void {
   const v = previewView();
   const candidate = v.candidate ? v.move : null;
   scene.setCubeMovePreview(v.move, { lines: v.lines, ghosts: v.candidate, muted: !v.candidate });
-  schematic.update(mapView(v));
+  if (!mapStays()) schematic.update(mapView(v));
   controls.setSelected(selectedMove);
   controls.setCancelTip(cancelTip());
   controls.setPreviewInfo(candidate, v.outcome, candidate ? describeCubeMove(candidate) : undefined);
-  showTabBadge(candidate !== null);
   syncLayerFocus();
+  if (!busy) syncDock();
 }
 
 function onLayerHover(lp: LayerPick | null): void {

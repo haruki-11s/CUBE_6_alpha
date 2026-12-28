@@ -666,7 +666,7 @@ export class Scene3D {
       this.labelEmph.add(`${move.axis}${move.layer}`);
     } else {
       this.buildSlideGuide(group, move, color, pulse, k);
-      for (let l = 0; l < 3; l++) this.labelEmph.add(`${move.axis}${l}`);
+      this.labelEmph.add(`${move.axis}${move.dir === 'forward' ? 0 : 2}`); // the layer that is lifted over
     }
     for (const { line, player } of opts.lines ?? []) {
       group.add(this.makeBeam(line, PLAYER_COLORS[player].light, 0.035, pulse, 0.75));
@@ -1232,6 +1232,7 @@ export class Scene3D {
       this.gizmo.bg.style.width = this.gizmo.bg.style.height = `${size}px`;
       this.gizmo.bg.style.left = `${margin}px`;
       this.gizmo.bg.style.bottom = `${bottom}px`;
+      this.host.style.setProperty('--compass', `${margin + size}px`); // what is beside it on phones starts here
     }
     if (this.last > 0 && !this.disposed) {
       this.render();
@@ -1670,6 +1671,7 @@ export class Scene3D {
 
   private updateLabels(): void {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+    const g = this.gizmo;
     this.labelLayer.classList.toggle('labels-on', this.labelsOn);
     if (this.labelsOn) {
       this.chooseLabelEdges(w, h);
@@ -1677,7 +1679,10 @@ export class Scene3D {
       const focKey = this.layerFocus ? `${this.layerFocus.axis}${this.layerFocus.layer}` : null;
       for (const [key, el] of this.labelEls) {
         this.labelPos(key[0] as Axis, Number(key[1]), this.v1).project(this.camera);
-        const x = clamp(((this.v1.x + 1) / 2) * w, 16, w - 16), y = clamp(((1 - this.v1.y) / 2) * h, 12, h - 12);
+        const y = clamp(((1 - this.v1.y) / 2) * h, 12, h - 12);
+        // inside the picture, and beside the compass (with 「視点」 under it) rather than on it
+        const beside = g && y < h - g.bottom + 40 ? g.margin + g.size + 38 : 27;
+        const x = clamp(((this.v1.x + 1) / 2) * w, beside, w - 27);
         const em = this.labelEmph.has(key);
         const foc = !em && focKey === key;
         el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) scale(${em ? 1.24 : foc ? 1.14 : 1})`;
@@ -1686,7 +1691,6 @@ export class Scene3D {
         el.classList.toggle('faded', (anyEmph && !em && !foc));
       }
     }
-    const g = this.gizmo;
     if (g) {
       for (const L of g.letters) {
         this.v1.copy(L.pos).project(g.cam);

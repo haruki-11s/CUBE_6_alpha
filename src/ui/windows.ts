@@ -232,7 +232,7 @@ export function showSettings(note?: string): void {
       <label class="row"><span>${S.hints}<small>${S.hintsSub}</small></span><input type="checkbox" class="switch" data-k="showHints" ${settings.showHints ? 'checked' : ''}></label>
       <label class="row"><span>${S.step1Help}<small>${S.step1HelpSub}</small></span><input type="checkbox" class="switch" data-k="showStep1Help" ${settings.showStep1Help ? 'checked' : ''}></label>
       <label class="row"><span>${S.step2Help}<small>${S.step2HelpSub}</small></span><input type="checkbox" class="switch" data-k="showStep2Help" ${settings.showStep2Help ? 'checked' : ''}></label>
-      <label class="row"><span>${S.autoScroll}<small>${S.autoScrollSub}</small></span><input type="checkbox" class="switch" data-k="autoScroll" ${settings.autoScroll ? 'checked' : ''}></label>
+      <label class="row auto-scroll"><span>${S.autoScroll}<small>${S.autoScrollSub}</small></span><input type="checkbox" class="switch" data-k="autoScroll" ${settings.autoScroll ? 'checked' : ''}></label>
       <label class="row"><span>${S.explode}<small>${S.explodeSub}</small></span><input type="checkbox" class="switch" data-k="explode" ${settings.explode ? 'checked' : ''}></label>
     </section>
     <section class="set-card rules">

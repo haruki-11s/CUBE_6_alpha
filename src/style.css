@@ -24,4 +24,5 @@
 @import './styles/pc.css';
 @import './styles/touch.css';
 @import './styles/phone.css';
+@import './styles/phone-play.css';
 @import './styles/motion.css';
