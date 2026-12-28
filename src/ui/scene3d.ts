@@ -149,7 +149,7 @@ interface WinState { group: THREE.Group; pulse: Pulse[]; cells: Set<number> }
 interface CheckState { group: THREE.Group; pulse: Pulse[]; cells: Set<number> }
 interface GizmoState {
   scene: THREE.Scene; cam: THREE.OrthographicCamera;
-  letters: { el: HTMLElement; pos: THREE.Vector3 }[]; bg: HTMLElement; size: number; margin: number; bottom: number;
+  letters: { el: HTMLElement; pos: THREE.Vector3 }[]; bg: HTMLElement; size: number; left: number; bottom: number;
 }
 
 export class Scene3D {
@@ -207,6 +207,8 @@ export class Scene3D {
   private win: WinState | null = null;
   private check: CheckState | null = null;
   private labelsOn = false;
+  /** Under the floating top bar, where there is one. */
+  private labelTop = 0;
   private layerFocus: LayerPick | null = null;
   private focusGroup: THREE.Group | null = null;
   private focusPulse: Pulse[] = [];
@@ -443,7 +445,7 @@ export class Scene3D {
     const bg = document.createElement('div');
     bg.className = 'gz-bg';
     this.labelLayer.prepend(bg);
-    this.gizmo = { scene, cam, letters, bg, size: 84, margin: 10, bottom: 10 };
+    this.gizmo = { scene, cam, letters, bg, size: 84, left: 10, bottom: 10 };
   }
 
   // ═════════════════════════════ Board state ═══════════════════════════════
@@ -1215,26 +1217,26 @@ export class Scene3D {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     // the cube is in the middle of what the padding of its place leaves free (phones held sideways); the picture fills all of it
-    const pad = getComputedStyle(this.host), px = (v: string): number => parseFloat(v) || 0;
-    const left = (px(pad.paddingRight) - px(pad.paddingLeft)) / 2, up = (px(pad.paddingBottom) - px(pad.paddingTop)) / 2;
+    const css = getComputedStyle(this.host), px = (v: string): number => parseFloat(v) || 0;
+    const left = (px(css.paddingRight) - px(css.paddingLeft)) / 2, up = (px(css.paddingBottom) - px(css.paddingTop)) / 2;
     if (left || up) this.camera.setViewOffset(w, h, left, up, w, h);
     else this.camera.clearViewOffset(); // (both of them update the projection)
     const vfov = THREE.MathUtils.degToRad(this.camera.fov);
     const hfov = 2 * Math.atan(Math.tan(vfov / 2) * this.camera.aspect);
     // fit the cube plus its guides (arc arrows reach ~2.9 units from the centre)
-    this.fitRadius = Math.max(7.6, 3.3 / Math.sin(Math.min(vfov, hfov) / 2));
+    this.fitRadius = Math.max(7.6, 3.3 / Math.sin(Math.min(vfov, hfov) / 2)) / (px(css.getPropertyValue('--cube-fit')) || 1);
     if (this.gizmo) {
       const compact = w <= 540;
       const size = compact ? 50 : Math.round(clamp(Math.min(w, h) * 0.17, 64, 92));
       const margin = compact ? 8 : 12;
-      const topOffset = parseFloat(getComputedStyle(this.host).getPropertyValue('--gizmo-top')) || 0;
+      const topOffset = this.labelTop = px(css.getPropertyValue('--gizmo-top'));
       // Top-left on both PC and mobile, offset below the floating topbar via --gizmo-top
       const bottom = Math.max(margin, h - size - margin - topOffset);
       this.gizmo.size = size;
-      this.gizmo.margin = margin;
+      this.gizmo.left = margin + px(css.paddingLeft);
       this.gizmo.bottom = bottom;
       this.gizmo.bg.style.width = this.gizmo.bg.style.height = `${size}px`;
-      this.gizmo.bg.style.left = `${margin}px`;
+      this.gizmo.bg.style.left = `${this.gizmo.left}px`;
       this.gizmo.bg.style.bottom = `${bottom}px`;
       this.host.style.setProperty('--compass', `${margin + size}px`); // what is beside it on phones starts here
     }
@@ -1623,8 +1625,8 @@ export class Scene3D {
       g.cam.lookAt(0, 0, 0);
       r.clearDepth();
       r.setScissorTest(true);
-      r.setScissor(g.margin, g.bottom, g.size, g.size);
-      r.setViewport(g.margin, g.bottom, g.size, g.size);
+      r.setScissor(g.left, g.bottom, g.size, g.size);
+      r.setViewport(g.left, g.bottom, g.size, g.size);
       r.render(g.scene, g.cam);
       r.setScissorTest(false);
       r.setViewport(0, 0, w, h);
@@ -1683,9 +1685,9 @@ export class Scene3D {
       const focKey = this.layerFocus ? `${this.layerFocus.axis}${this.layerFocus.layer}` : null;
       for (const [key, el] of this.labelEls) {
         this.labelPos(key[0] as Axis, Number(key[1]), this.v1).project(this.camera);
-        const y = clamp(((1 - this.v1.y) / 2) * h, 12, h - 12);
+        const y = clamp(((1 - this.v1.y) / 2) * h, this.labelTop + (this.labelTop ? 20 : 12), h - 12);
         // inside the picture, and beside the compass (with 「視点」 under it) rather than on it
-        const beside = g && y < h - g.bottom + 40 ? g.margin + g.size + 38 : 27;
+        const beside = g && y < h - g.bottom + 40 ? g.left + g.size + 38 : 27;
         const x = clamp(((this.v1.x + 1) / 2) * w, beside, w - 27);
         const em = this.labelEmph.has(key);
         const foc = !em && focKey === key;
@@ -1698,7 +1700,7 @@ export class Scene3D {
     if (g) {
       for (const L of g.letters) {
         this.v1.copy(L.pos).project(g.cam);
-        const x = g.margin + ((this.v1.x + 1) / 2) * g.size;
+        const x = g.left + ((this.v1.x + 1) / 2) * g.size;
         const y = h - g.bottom - ((this.v1.y + 1) / 2) * g.size;
         L.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
       }
