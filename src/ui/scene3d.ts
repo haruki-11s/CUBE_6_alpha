@@ -12,7 +12,11 @@ type RotateMove = Extract<CubeMove, { kind: 'rotate' }>;
 type SlideMove = Extract<CubeMove, { kind: 'slide' }>;
 export type ViewPreset = 'iso' | 'front' | 'top' | 'side';
 
-export interface SceneOptions { demo?: boolean }
+export interface SceneOptions {
+  demo?: boolean;
+  /** Does something lie over the board now (a window)? It rests meanwhile. */
+  covered?: () => boolean;
+}
 export interface LayerPick { axis: Axis; layer: Layer }
 export interface CameraBasis {
   rx: number; ry: number; rz: number;
@@ -31,6 +35,8 @@ export interface PreviewOptions {
 const BASE_SPACING = 1.2;
 const EXPLODE_SPACING = 1.85;
 const PIECE_R = 0.34;
+/** How long a board that is covered is still drawn for after a change: its colours and its camera glide for about a second. */
+const AWAKE_S = 1.2;
 const AXES: readonly Axis[] = ['X', 'Y', 'Z'];
 const UP = new THREE.Vector3(0, 1, 0);
 const EMPTY_COLOR = new THREE.Color(0x6b7ea0);
@@ -155,6 +161,7 @@ export class Scene3D {
   pickFilter: (index: number) => boolean = () => true;
 
   private readonly demo: boolean;
+  private readonly covered: () => boolean;
   private readonly canvas: HTMLCanvasElement;
   private readonly labelLayer: HTMLDivElement;
   private readonly renderer: THREE.WebGLRenderer;
@@ -226,6 +233,10 @@ export class Scene3D {
   private readonly disposers: (() => void)[] = [];
   private ro: ResizeObserver | null = null;
   private raf = 0;
+  /** While the board rests (see rests): the timer after which it looks whether it still may. */
+  private nap = 0;
+  /** Seconds it is still drawn for although it is covered. */
+  private awake = AWAKE_S;
   private last = 0;
   private time = 0;
   private disposed = false;
@@ -235,6 +246,7 @@ export class Scene3D {
 
   constructor(private readonly host: HTMLElement, opts: SceneOptions = {}) {
     this.demo = !!opts.demo;
+    this.covered = opts.covered ?? (() => false);
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'stage-canvas';
     this.canvas.setAttribute('role', 'img');
@@ -314,6 +326,11 @@ export class Scene3D {
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
+    // back from another tab or a lost graphics context, the picture may be gone
+    const back = (): void => this.wake();
+    document.addEventListener('visibilitychange', back);
+    this.canvas.addEventListener('webglcontextrestored', back);
+    this.disposers.push(() => document.removeEventListener('visibilitychange', back));
     this.resize();
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.loop);
@@ -474,6 +491,7 @@ export class Scene3D {
 
   /** Instantly show `board` (no animation). Clears any cube-move preview. */
   setBoard(board: Mark[]): void {
+    this.wake();
     this.clearPreview();
     this.board = board.slice();
     for (const c of this.cells) {
@@ -485,18 +503,20 @@ export class Scene3D {
     }
   }
 
-  setTurn(p: Player): void { this.turnColorTarget.setHex(PLAYER_COLORS[p].hex); }
+  setTurn(p: Player): void { this.wake(); this.turnColorTarget.setHex(PLAYER_COLORS[p].hex); }
 
   setTargets(indices: number[], p: Player): void {
+    this.wake();
     this.targets = new Set(indices);
     this.targetColor.setHex(PLAYER_COLORS[p].light);
   }
 
-  setSelected(i: number | null): void { this.selected = i; }
-  setLastMoved(i: number | null): void { this.lastMoved = i; }
+  setSelected(i: number | null): void { this.wake(); this.selected = i; }
+  setLastMoved(i: number | null): void { this.wake(); this.lastMoved = i; }
 
   /** Hovered cell; `ghost` = player whose translucent piece should be previewed there. */
   setHover(i: number | null, ghost: Player | null): void {
+    this.wake();
     this.hover = i;
     this.hoverMark = ghost;
     if (ghost) {
@@ -507,12 +527,13 @@ export class Scene3D {
   }
 
   setShowSymbols(on: boolean): void {
+    this.wake();
     this.showSymbols = on;
     for (const c of this.cells) c.symbol.visible = on && c.mark !== null;
   }
 
-  setExplode(on: boolean): void { this.spacingTarget = on ? EXPLODE_SPACING : BASE_SPACING; }
-  setLabelsVisible(on: boolean): void { this.labelsOn = on; }
+  setExplode(on: boolean): void { this.wake(); this.spacingTarget = on ? EXPLODE_SPACING : BASE_SPACING; }
+  setLabelsVisible(on: boolean): void { this.wake(); this.labelsOn = on; }
 
   /** Live camera orthonormal basis in world space (right, up, toward-viewer) for 1:1 linked UI previews. */
   getCameraBasis(): CameraBasis {
@@ -528,6 +549,7 @@ export class Scene3D {
   /** Live tactile drag preview: rotates a slice or shifts the cube by fraction (-1..1). */
   setDragPreview(move: RotateMove | SlideMove | null, frac: number): void {
     if (this.animating > 0) return;
+    this.wake();
     if (!move || Math.abs(frac) < 1e-4) {
       if (this.dragPreviewState) {
         this.dragPreviewState = null;
@@ -577,6 +599,7 @@ export class Scene3D {
   }
 
   setLayerFocus(focus: LayerPick | null): void {
+    this.wake();
     const same = (!!focus && !!this.layerFocus && focus.axis === this.layerFocus.axis && focus.layer === this.layerFocus.layer)
       || (!focus && !this.layerFocus);
     if (same) return;
@@ -629,6 +652,7 @@ export class Scene3D {
   // ═══════════════════════════ Cube-move preview ═══════════════════════════
 
   setCubeMovePreview(move: CubeMove | null, opts: PreviewOptions = {}): void {
+    this.wake();
     this.clearPreview();
     this.labelEmph = new Set();
     if (!move) return;
@@ -841,6 +865,7 @@ export class Scene3D {
   // ═══════════════════════════════ Win display ═════════════════════════════
 
   showWin(entries: { line: Line; player: Player }[]): void {
+    this.wake();
     this.clearWin();
     const group = new THREE.Group();
     const pulse: Pulse[] = [];
@@ -868,6 +893,7 @@ export class Scene3D {
 
   clearWin(): void {
     if (!this.win) return;
+    this.wake();
     this.overlay.remove(this.win.group);
     disposeTree(this.win.group, this.shared);
     this.win = null;
@@ -877,6 +903,7 @@ export class Scene3D {
 
   /** Lines that put the player to move in check (pulsing beams), or none. */
   setCheck(entries: { line: Line; player: Player }[]): void {
+    this.wake();
     this.clearCheck();
     if (entries.length === 0) return;
     const group = new THREE.Group();
@@ -892,12 +919,14 @@ export class Scene3D {
 
   clearCheck(): void {
     if (!this.check) return;
+    this.wake();
     this.overlay.remove(this.check.group);
     disposeTree(this.check.group, this.shared);
     this.check = null;
   }
 
   async animatePlace(index: number, mark: Player): Promise<void> {
+    this.wake();
     this.animating++;
     const c = this.cells[index];
     try {
@@ -923,6 +952,7 @@ export class Scene3D {
   }
 
   async animateMove(from: number, to: number, mark: Player): Promise<void> {
+    this.wake();
     this.animating++;
     const a = this.cells[from], b = this.cells[to];
     try {
@@ -979,6 +1009,7 @@ export class Scene3D {
   }
 
   async animateRotate(move: RotateMove, newBoard: Mark[]): Promise<void> {
+    this.wake();
     this.animating++;
     this.clearPreview();
     const pivot = new THREE.Group();
@@ -1025,6 +1056,7 @@ export class Scene3D {
    * 3) Dock it smoothly into the vacated back slot.
    */
   async animateSlide(move: SlideMove, newBoard: Mark[]): Promise<void> {
+    this.wake();
     this.animating++;
     this.clearPreview();
     const ax = AXIS_INDEX[move.axis];
@@ -1085,6 +1117,7 @@ export class Scene3D {
 
   /** Shrink every piece away (title-screen demo reset). */
   async clearBoardAnimated(): Promise<void> {
+    this.wake();
     this.animating++;
     const on = this.cells.filter(c => c.mark);
     try {
@@ -1102,6 +1135,7 @@ export class Scene3D {
 
   /** Small red pulse on a cell (invalid click feedback). */
   flashInvalid(i: number): void {
+    this.wake();
     const p = this.cells[i].group.getWorldPosition(new THREE.Vector3());
     this.shockwave(p, 0xff5a6e, 1.3);
   }
@@ -1156,6 +1190,7 @@ export class Scene3D {
   // ═══════════════════════════════ Camera ══════════════════════════════════
 
   setView(p: ViewPreset): void {
+    this.wake();
     const v = VIEWS[p];
     const twoPi = Math.PI * 2;
     this.camT.theta = v.theta + twoPi * Math.round((this.camT.theta - v.theta) / twoPi);
@@ -1164,16 +1199,18 @@ export class Scene3D {
   }
 
   orbit(dTheta: number, dPhi: number): void {
+    this.wake();
     this.camT.theta += dTheta;
     this.camT.phi = clamp(this.camT.phi + dPhi, 0.12, Math.PI - 0.12);
   }
 
-  zoomBy(f: number): void { this.zoomT = clamp(this.zoomT * f, 0.55, 1.9); }
+  zoomBy(f: number): void { this.wake(); this.zoomT = clamp(this.zoomT * f, 0.55, 1.9); }
 
   /** Re-measures host container and CSS custom properties (e.g. --gizmo-top) after layout changes. */
   syncLayout(): void { this.resize(); }
 
   private resize(): void {
+    this.wake(); // (the camera finds its new distance in the loop)
     const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
@@ -1324,11 +1361,37 @@ export class Scene3D {
 
   // ═══════════════════════════════ Frame loop ══════════════════════════════
 
+  /**
+   * While a window lies over the board there is next to nothing to see of it: it is not drawn then, which spares the
+   * battery, once all that moves in it has come to its end. (Its glowing and pulsing stands still, and goes on from
+   * there.) Whatever changes the board has to wake it, or the picture behind the window would be an old one.
+   */
+  private rests(dt: number): boolean {
+    const moving = this.animating > 0 || this.particles.length > 0 || this.shakeState.t < this.shakeState.dur
+      || this.spacing !== this.spacingTarget;
+    if (moving || !this.covered()) { this.awake = AWAKE_S; return false; }
+    this.awake -= dt;
+    return this.awake <= 0;
+  }
+
+  /** The board changes: it is drawn again, at once and for long enough to follow the change to its end. */
+  private wake(): void {
+    this.awake = AWAKE_S;
+    if (!this.nap) return;
+    window.clearTimeout(this.nap);
+    this.nap = 0;
+    this.raf = requestAnimationFrame(this.loop);
+  }
+
   private readonly loop = (now: number): void => {
     if (this.disposed) return;
-    this.raf = requestAnimationFrame(this.loop);
     const dt = Math.min(0.05, Math.max(0, (now - this.last) / 1000));
     this.last = now;
+    if (this.rests(dt)) {
+      this.nap = window.setTimeout(() => { this.nap = 0; this.raf = requestAnimationFrame(this.loop); }, 200);
+      return;
+    }
+    this.raf = requestAnimationFrame(this.loop);
     this.time += dt;
     this.updateCamera(dt);
     this.updateSpacing(dt);
@@ -1640,6 +1703,8 @@ export class Scene3D {
     if (this.disposed) return;
     this.disposed = true;
     cancelAnimationFrame(this.raf);
+    window.clearTimeout(this.nap);
+    this.nap = 0;
     this.ro?.disconnect();
     for (const f of this.disposers) f();
     this.clearPreview();

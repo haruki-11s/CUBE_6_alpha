@@ -4,7 +4,7 @@ import { allCubeMoves, applyCubeMove } from '../core/game';
 import type { SaveData } from '../core/save';
 import type { Mark, Player } from '../core/types';
 import { sound } from './sound';
-import { wait } from './tween';
+import { pause, wait } from './tween';
 import { isModalOpen } from './modal';
 import { icon, type IconName } from './icons';
 import { getLang, isLang, LANGS, setLang, t, type Lang } from './i18n';
@@ -245,7 +245,7 @@ function setupDropdown(box: HTMLElement, onPick: (item: HTMLButtonElement) => vo
 function startTitleDemo(host: HTMLElement): void {
   let scene: Scene3D;
   try {
-    scene = new Scene3D(host, { demo: true });
+    scene = new Scene3D(host, { demo: true, covered: isModalOpen });
   } catch {
     host.classList.add('no-webgl');
     return;
@@ -283,6 +283,7 @@ function startTitleDemo(host: HTMLElement): void {
         pieces = 0;
       }
       await wait(650 + Math.random() * 450);
+      while (!stopped && isModalOpen()) await pause(200); // (nothing is played behind a window)
     }
   })().catch(() => { /* disposed mid-animation */ });
 }

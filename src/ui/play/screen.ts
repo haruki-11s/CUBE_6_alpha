@@ -7,6 +7,7 @@ import { sound } from '../sound';
 import { describeCubeMove, renderCubePad } from '../cubePad';
 import { settings } from '../settings';
 import { icon } from '../icons';
+import { isModalOpen } from '../modal';
 import { t } from '../i18n';
 import { adSlot, adsOn, fillAds } from '../ads';
 import { thinkDots } from '../parts';
@@ -125,7 +126,7 @@ export function renderGame(holdForIntro = false): boolean {
   const stage = el.querySelector('#stage') as HTMLElement;
   let scene: Scene3D;
   try {
-    scene = new Scene3D(stage);
+    scene = new Scene3D(stage, { covered: isModalOpen });
   } catch (e) {
     console.error(e);
     stage.innerHTML = `<div class="no-webgl-msg">${G.noWebgl}<br><button type="button" class="btn primary">${icon('home')}${t().common.toTitle}</button></div>`;
