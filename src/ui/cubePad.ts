@@ -648,8 +648,9 @@ export function renderCubePad(host: HTMLElement, ctx: CubePadCtx): CubePadHandle
     svgBox.addEventListener('pointerleave', () => {
       if (lastHoverKey) { lastHoverKey = ''; ctx.onHoverLayer(null); }
     });
+    let held = false; // one finger at a time
     svgBox.addEventListener('pointerdown', e => {
-      if (ctx.busy) return;
+      if (ctx.busy || held) return;
       const slice = (e.target as Element | null)?.closest<SVGElement>('[data-slice]');
       if (!slice) return;
       const [, lvStr] = (slice.dataset['slice'] ?? 'Y:1').split(':');
@@ -657,6 +658,7 @@ export function renderCubePad(host: HTMLElement, ctx: CubePadCtx): CubePadHandle
       const lp: LayerPick = { axis: ax, layer: lv };
       e.preventDefault();
       try { svgBox.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      held = true;
       ctx.onLayerDrag(true);
       const x0 = e.clientX;
       let dragged = false;
@@ -664,6 +666,7 @@ export function renderCubePad(host: HTMLElement, ctx: CubePadCtx): CubePadHandle
       const mPos: RotateMove = { kind: 'rotate', axis: ax, layer: lv, dir: 'CCW' };
       const mNeg: RotateMove = { kind: 'rotate', axis: ax, layer: lv, dir: 'CW' };
       const onMove = (ev: PointerEvent): void => {
+        if (ev.pointerId !== e.pointerId) return;
         const dx = ev.clientX - x0;
         if (!dragged && Math.abs(dx) > 8) dragged = true;
         if (!dragged) return;
@@ -673,15 +676,18 @@ export function renderCubePad(host: HTMLElement, ctx: CubePadCtx): CubePadHandle
         liveAng = lastFrac * (Math.PI / 2);
         renderCube(curBasis);
       };
-      const onUp = (): void => {
+      const onUp = (ev: PointerEvent): void => {
+        if (ev.pointerId !== e.pointerId) return;
         svgBox.removeEventListener('pointermove', onMove);
         svgBox.removeEventListener('pointerup', onUp);
         svgBox.removeEventListener('pointercancel', onUp);
+        held = false;
         ctx.onLayerDrag(false);
         ctx.scene.setDragPreview(null, 0);
         liveLv = null;
         liveAng = 0;
         renderCube(curBasis);
+        if (ev.type === 'pointercancel') return; // the system took the finger away (a call, a gesture): nothing is chosen
         if (!dragged) {
           const same = !!ctx.selectedSlice && ctx.selectedSlice.axis === lp.axis && ctx.selectedSlice.layer === lp.layer;
           ctx.onSelectSlice(same ? null : lp);
